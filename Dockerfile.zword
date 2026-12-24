@@ -1,0 +1,22 @@
+# scripts/build-zword.mjs supplies a pinned checkout as the build context.
+FROM rust:1.98.1-slim-bookworm AS build
+ARG ZWORD_COMMIT=13399e63690f8a15fdede1657a841b2aa420dcf6
+ENV ZWORD_BUILD_COMMIT=${ZWORD_COMMIT} RUSTUP_TOOLCHAIN=1.98.1
+WORKDIR /src
+COPY . /src/
+RUN cargo build --locked --release --bin zword
+
+FROM ubuntu:26.04
+LABEL org.opencontainers.image.source="https://github.com/sai2fast/zword" \
+      org.opencontainers.image.revision="13399e63690f8a15fdede1657a841b2aa420dcf6" \
+      org.opencontainers.image.licenses="Apache-2.0"
+RUN useradd -m -u 10001 -s /bin/sh sandbox \
+    && mkdir -p /workspace/input /workspace/work \
+    && chown -R sandbox:sandbox /workspace
+COPY --from=build /src/target/release/zword /usr/local/bin/zword
+COPY --from=build /src/LICENSE /usr/share/licenses/zword/LICENSE
+COPY --from=build /src/licenses/ /usr/share/licenses/zword/dependencies/
+USER sandbox
+WORKDIR /workspace/work
+ENV HOME=/home/sandbox TOKIO_WORKER_THREADS=2
+ENTRYPOINT ["/usr/local/bin/zword"]

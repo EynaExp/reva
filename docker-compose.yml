@@ -1,0 +1,40 @@
+services:
+  reva:
+    build: .
+    image: reva-app:latest
+    container_name: reva-app
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-3000}:3000"
+    volumes:
+      # Docker-out-of-Docker: the app creates sibling sandbox containers.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - reva-data:/app/data
+      - ./public:/app/public:ro
+      # Reuse the host OpenCode provider config (9router key/models) by default.
+      - ${REVA_OPENCODE_CONFIG:-${HOME}/.config/opencode/opencode.json}:/root/.config/opencode/opencode.json:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      PORT: 3000
+      HOST: 0.0.0.0
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      XDG_CONFIG_HOME: /root/.config
+      REVA_IN_DOCKER: "1"
+      REVA_INSTANCE_ID: ${COMPOSE_PROJECT_NAME:-reva}
+      REVA_FORCE_SECURE_COOKIES: ${REVA_FORCE_SECURE_COOKIES:-0}
+      REVA_PERSONAL_LLM_ALLOWED_ORIGINS: ${REVA_PERSONAL_LLM_ALLOWED_ORIGINS:-}
+      REVA_CHAT_HISTORY_MESSAGES: ${REVA_CHAT_HISTORY_MESSAGES:-50}
+      REVA_AGENT_MAX_TURNS: ${REVA_AGENT_MAX_TURNS:-32}
+      REVA_AGENT_MAX_TOOL_CALLS: ${REVA_AGENT_MAX_TOOL_CALLS:-128}
+      REVA_AGENT_MAX_REVIEWS: ${REVA_AGENT_MAX_REVIEWS:-6}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => r.json()).then(data => process.exit(data.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      start_period: 14m
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  reva-data:

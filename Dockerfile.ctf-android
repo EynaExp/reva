@@ -1,0 +1,23 @@
+# Optional sandbox image for APK / Android challenges.
+# Build: docker build -f Dockerfile.ctf-android -t reva-ctf-android:latest .
+FROM ubuntu:26.04
+ARG JADX_VERSION=1.5.0
+ARG APKTOOL_VERSION=2.11.0
+RUN apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+       python3 python3-pip ca-certificates curl wget git openjdk-17-jre-headless unzip \
+    && wget -q "https://github.com/skylot/jadx/releases/download/v${JADX_VERSION}/jadx-${JADX_VERSION}.zip" -O /tmp/jadx.zip \
+    && unzip -q /tmp/jadx.zip -d /opt \
+    && wget -q "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VERSION}/apktool_${APKTOOL_VERSION}.jar" -O /opt/apktool.jar \
+    && printf '#!/bin/sh\nexec java -jar /opt/apktool.jar "$@"\n' > /usr/local/bin/apktool \
+    && chmod +x /usr/local/bin/apktool \
+    && ln -s /opt/bin/jadx /usr/local/bin/jadx \
+    && ln -s /opt/bin/jadx-gui /usr/local/bin/jadx-gui \
+    && rm -rf /tmp/jadx.zip /var/lib/apt/lists/* \
+    && useradd -m -u 10001 -s /bin/sh sandbox \
+    && mkdir -p /workspace/input /workspace/work \
+    && chown -R sandbox:sandbox /workspace
+ENV PATH="/opt/bin:${PATH}"
+USER sandbox
+WORKDIR /workspace/work
+CMD ["sleep", "infinity"]

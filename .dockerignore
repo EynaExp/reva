@@ -1,0 +1,13 @@
+node_modules/
+/data/
+config.local.json
+.env
+.env.*
+*.log
+*.pem
+*.key
+*.p12
+*.pfx
+.git/
+.DS_Store
+public/*.map

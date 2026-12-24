@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readProviderText } from '../server/providerProgress.js';
+
+const frame = event => `data: ${JSON.stringify(event)}\n\n`;
+const response = text => new Response(text, { headers: { 'content-type': 'text/event-stream' } });
+
+test('provider summaries reach the observer before the response has finished', async () => {
+  let controller;
+  const events = [];
+  let first;
+  const observed = new Promise(resolve => { first = resolve; });
+  const stream = new ReadableStream({ start(c) { controller = c; } });
+  const input = frame({ type: 'response.reasoning_summary_text.delta', item_id: 'summary', delta: 'Checking validation evidence.' });
+  const reading = readProviderText(new Response(stream, { headers: { 'content-type': 'text/event-stream' } }), event => { events.push(event); first(); });
+  controller.enqueue(new TextEncoder().encode(input));
+  await observed;
+  assert.equal(events[0].text, 'Checking validation evidence.');
+  assert.ok(events[0].progressId);
+  controller.close();
+  assert.equal(await reading, input);
+});
+
+test('partial UTF-8 frames assemble and public summary updates reuse one identity', async () => {
+  const text = frame({ type: 'response.reasoning_summary_text.delta', item_id: 's', delta: 'Checking café ' })
+    + frame({ type: 'response.reasoning_summary_text.delta', item_id: 's', delta: 'references.' });
+  const bytes = new TextEncoder().encode(text);
+  const stream = new ReadableStream({ start(controller) { for (const byte of bytes) controller.enqueue(Uint8Array.of(byte)); controller.close(); } });
+  const events = [];
+  assert.equal(await readProviderText(new Response(stream, { headers: { 'content-type': 'text/event-stream' } }), e => events.push(e)), text);
+  assert.equal(events.at(-1).text, 'Checking café references.');
+  assert.equal(new Set(events.map(e => e.progressId)).size, 1);
+});
+
+test('private reasoning and partial tool arguments never enter progress events', async () => {
+  const text = frame({ choices: [{ delta: { reasoning_content: 'PRIVATE_REASONING_FIXTURE' } }] })
+    + frame({ type: 'response.reasoning.delta', delta: 'PRIVATE_REASONING_FIXTURE' })
+    + frame({ choices: [{ delta: { tool_calls: [{ function: { name: 'inspect', arguments: 'PRIVATE_ARGUMENTS_FIXTURE' } }] } }] })
+    + frame({ type: 'response.output_text.delta', delta: 'UNVERIFIED_DRAFT_FIXTURE' });
+  const events = [];
+  await readProviderText(response(text), e => events.push(e));
+  assert.equal(events.length, 3);
+  assert.doesNotMatch(JSON.stringify(events), /PRIVATE_|UNVERIFIED_/);
+  assert.match(events[0].text, /analyzing/);
+  assert.match(events[1].text, /tool check/);
+});
+
+test('non-streaming replies preserve JSON and emit no invented summaries', async () => {
+  const text = JSON.stringify({ choices: [{ message: { content: 'Answer' } }] });
+  const events = [];
+  assert.equal(await readProviderText(new Response(text, { headers: { 'content-type': 'application/json' } }), e => events.push(e)), text);
+  assert.deepEqual(events, []);
+});
+
+test('an interrupted stream propagates the error without approving partial content', async () => {
+  const stream = new ReadableStream({ start(controller) { controller.error(new Error('Interrupted fixture')); } });
+  await assert.rejects(readProviderText(new Response(stream, { headers: { 'content-type': 'text/event-stream' } }), () => {}), /Interrupted fixture/);
+});

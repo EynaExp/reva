@@ -1,0 +1,123 @@
+#workspaceSwitch:not([hidden]) { position: relative; display: flex; flex: none; border: 1px solid var(--inspect-edge); border-radius: 7px; background: var(--inspect-bg); color: var(--inspect-ink); font-size: 12px; }
+#workspaceSwitch button { display: flex; align-items: center; justify-content: center; padding: 6px 9px; min-height: 30px; border-radius: 6px; cursor: pointer; }
+#workspaceSwitch button:hover, #workspaceOptions[aria-expanded=true] { background: var(--inspect-raised); }
+#workspaceSwitch button:focus-visible, #inspectorPanel :is(.graph-viewport, [role=tab]):focus-visible { outline: 2px solid var(--inspect-link); outline-offset: -2px; }
+#workspaceSwitch #workspaceOptions { border-left: 1px solid var(--inspect-edge); border-radius: 0 6px 6px 0; }
+#workspaceMenu, #inspectMenu { position: absolute; z-index: 10; border-radius: 9px; padding: 4px; background: var(--inspect-bg); border: 1px solid var(--inspect-edge); box-shadow: 0 8px 24px #0003; width: 180px; }
+#workspaceMenu { inset: calc(100% + 6px) auto auto 0; }
+#workspaceMenu button, #inspectorPanel #inspectMenu button { justify-content: start; width: 100%; padding: 7px 10px; color: var(--inspect-ink); text-align: left; }
+#inspectMenu { max-height: calc(100% - 12px); overflow-y: auto; }
+#codeColumns { flex: 1; min-height: 0; display: flex; }
+#codeColumns > * { min-width: 0; }
+#pairViewer { position: relative; overflow: auto; flex: 1; padding: 8px 0; border: 1px solid var(--inspect-edge); background: var(--inspect-code); }
+#inspectorPanel #pairViewer button { display: block; font: 12.5px/1.7 ui-monospace,monospace; min-height: 0; min-width: 100%; text-align: left; white-space: pre; padding: 0 10px; border-radius: 0; }
+#inspectorPanel #pairViewer .paired, #inspectViewer .paired { background: var(--inspect-active); color: var(--inspect-link); }
+#codeTabs:not([hidden]), .code-tab { display: flex; align-items: center; }
+#codeTabs { overflow: auto; flex: none; padding: 3px 8px; background: var(--inspect-code); scrollbar-width: thin; }
+.code-tab { border-right: 1px solid var(--inspect-edge); }
+#inspectorPanel .code-tab button:first-child { max-width: 19ch; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font: 12px monospace; }
+#inspectorPanel .code-tab [aria-pressed=true], #inspectorPanel #inspectPair[aria-pressed=true] { color: var(--inspect-link); background: var(--inspect-active); }
+#workspaceDrawer, #workspacePreview { background: var(--inspect-bg); color: var(--inspect-ink); border: 1px solid var(--inspect-edge); border-radius: 9px; box-shadow: 0 10px 25px #0003; font-size: 12px; overflow-wrap: anywhere; }
+#workspaceDrawer { position: absolute; z-index: 5; inset: 54px 9px auto; max-height: calc(100% - 64px); overflow: auto; padding: 12px; }
+#workspaceDrawer .ws-row > :first-child { flex: 1; }
+#workspaceDrawer input { width: 100%; }
+#workspaceDrawer h4 { margin: 14px 0 6px; color: var(--inspect-link); }
+#workspaceDrawer small { display: block; color: var(--inspect-muted); }
+#workspacePreview { position: fixed; z-index: 50; padding: 12px; width: min(320px, 90vw); max-height: 45vh; overflow: auto; }
+#workspacePreview button, #sessionRecap button { color: var(--inspect-link); padding: 6px 10px; cursor: pointer; }
+#workspacePreview pre, #workspaceDrawer pre { white-space: pre-wrap; font-size: 11px; margin-block: 10px; }
+#sessionRecap { font-size: 12px; color: var(--inspect-muted); flex: none; max-height: 28%; overflow: auto; overflow-wrap: anywhere; }
+#sessionRecap summary { cursor: pointer; padding: 4px; }
+#sessionRecap p { margin-top: 5px; }
+#sessionRecap > div { padding: 10px; background: var(--inspect-bg); border-radius: 8px; }
+.graph-tree { display: flex; flex-direction: column; align-items: center; }
+.graph-tree.callers { flex-direction: column-reverse; }
+.graph-tree.callees > .graph-rail { margin-top: 24px; }
+.graph-tree.callers > .graph-rail { margin-bottom: 24px; }
+.graph-tree > .graph-node::before { content: ''; position: absolute; left: 50%; height: 24px; top: 100%; border-left: 1px solid var(--inspect-muted); }
+.graph-tree.callers > .graph-node::before { top: auto; bottom: 100%; }
+.callees > .graph-rail { align-items: start; }
+.callers > .graph-rail { align-items: end; }
+.flow-block { border: 1px solid var(--inspect-edge); padding: 6px; border-radius: 8px; background: var(--inspect-bg); font: 12px monospace; min-width: 220px; }
+.flow-block + .flow-block { margin-top: 20px; }
+.flow-block summary { cursor: pointer; padding: 6px; }
+.flow-block summary:focus { outline: 1px solid var(--inspect-link); }
+#inspectorPanel .flow-block > button { display: block; width: 100%; min-height: 24px; text-align: left; }
+#inspectorPanel [data-edge=Taken] { color: var(--inspect-link); }
+#inspectorPanel [data-edge="Fall through"] { color: #f59e0b; }
+#inspectorPanel { container-type: inline-size; }
+@container (max-width: 520px) {
+  #codeColumns { flex-direction: column; }
+  #inspectorPanel .inspect-source { padding-inline: 5px; gap: 0; }
+  #inspectorPanel .inspect-source button { padding-inline: 4px; min-width: auto; }
+  #inspectorPanel #inspectMode { max-width: 26%; }
+  #inspectorPanel .inspect-target { flex-wrap: wrap; gap: 1px; }
+  #inspectorPanel select#inspectFile { min-width: 105px; padding-inline: 3px; font-size: 13px; }
+  #inspectorPanel .inspect-target :is(#workspaceHistory,#workspaceSearch,#inspectBookmarks) { min-width: 32px; padding-inline: 4px; }
+  #inspectorPanel .inspect-target #inspectChat { font-size: 11px; padding-inline: 4px; }
+  #inspectorPanel .inspect-source #inspectProvenance { font-size: 0; min-width: 26px; }
+  #inspectProvenance::before { content: 'ⓘ'; font-size: 15px; }
+  #inspectorPanel .inspect-follow { margin: 0; gap: 3px; }
+  #inspectorPanel #inspectChat { margin-left: auto; }
+}
+#workspaceTabs { display: flex; gap: 2px; margin-right: auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#inspectorPanel #workspaceTabs button { white-space: nowrap; flex: none; padding: 5px 8px; color: var(--inspect-muted); }
+#inspectorPanel #workspaceTabs button[aria-selected=true], #inspectorPanel .ws-primary, #inspectorPanel .ws-filters [aria-pressed=true] { color: var(--inspect-link); background: var(--inspect-active); }
+#inspectorPanel .inspect-target { padding: 5px 10px; border-bottom: 1px solid var(--inspect-edge); }
+#inspectorPanel:not([data-pane=inspect]) :is(.inspect-follow,#inspectChat,#inspectBookmarks) { display: none; }
+#inspectorPanel [role=tabpanel] { flex: 1; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; }
+#inspectorPanel #inspectBody:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+#inspectorPanel [role=tabpanel]:not(#inspectBody) { padding: 14px; overflow-wrap: anywhere; }
+#inspectorPanel [role=tabpanel] h3 { font-size: 14px; font-weight: 600; margin-bottom: 9px; }
+#inspectorPanel [role=tabpanel]:not(#inspectBody) p, #inspectStatus { color: var(--inspect-muted); font-size: 12px; line-height: 1.5; padding: 7px 0; }
+#inspectorPanel #inspectMode { flex: none; width: auto; max-width: 42%; height: 30px; border: 0; background: transparent; font: inherit; padding: 0 3px; }
+#inspectorPanel #inspectStatus { padding: 5px 14px; overflow-wrap: anywhere; max-height: 22%; overflow: auto; }
+#inspectViewer.is-prose .inspect-line { white-space: pre-wrap; width: 100%; overflow-wrap: anywhere; display: flex; font: 13px/1.65 system-ui, sans-serif; margin-bottom: 6px; }
+#inspectNames { padding: 6px 12px; max-height: 32%; overflow: auto; background: var(--inspect-code); }
+#inspectNames .ws-row > div { flex: 1; overflow-wrap: anywhere; min-width: 0; }
+.ws-row { display: flex; align-items: center; gap: 5px; margin-block: 4px; }
+.ws-row button { flex: none; }
+.ws-filters, .graph-tools { flex-wrap: wrap; }
+#inspectorPanel .ws-result { display: block; width: 100%; text-align: left; border-top: 1px solid var(--inspect-edge); padding: 11px 7px; border-radius: 0; color: var(--inspect-ink); font-size: 13px; overflow-wrap: anywhere; }
+#inspectorPanel :is(.ws-result,#inspectNames) small { display: block; font-size: 12px; font-weight: 400; color: var(--inspect-muted); margin-top: 4px; line-height: 1.5; }
+#coverageBody progress { width: 100%; height: 6px; accent-color: var(--inspect-link); }
+#coverageBody input { width: 100%; margin: 6px 0 12px; }
+#graphBody:not([hidden]) { display: flex; flex-direction: column; }
+.graph-tools button:last-child { margin-left: auto; }
+.graph-viewport { flex: 1; min-height: 160px; overflow: auto; background: radial-gradient(var(--inspect-edge) .8px, transparent .9px) 0 0 / 16px 16px var(--inspect-code); border: 1px solid var(--inspect-edge); border-radius: 8px; cursor: grab; overscroll-behavior: contain; }
+.graph-viewport:active { cursor: grabbing; }
+.graph-scene { display: flex; flex-direction: column; align-items: center; justify-content: center; width: max-content; min-width: 100%; min-height: 100%; padding: 24px; user-select: none; }
+.graph-node, .graph-branch { display: flex; align-items: center; position: relative; }
+.graph-node { border: 1px solid var(--inspect-edge); border-radius: 7px; background: var(--inspect-bg); font: 12px ui-monospace, monospace; }
+#inspectorPanel .graph-node button:first-child { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--inspect-ink); }
+.graph-node.visited::before { content: ''; margin-left: 8px; border-radius: 50%; width: 5px; height: 5px; background: var(--inspect-link); }
+.graph-node.center { border-color: var(--inspect-link); background: var(--inspect-active); margin: 24px 0; padding: 2px 8px; }
+.graph-branch { flex-direction: column; }
+.graph-branch.callers { flex-direction: column-reverse; }
+#inspectorPanel .graph-branch > button { background: var(--inspect-raised); font-size: 11px; }
+.graph-branch > button::before { content: '− '; }
+.graph-branch > button[aria-expanded=false]::before { content: '+ '; }
+.graph-branch::after, .graph-node:not(.center)::after { content: ''; position: absolute; left: 50%; top: 100%; border-left: 1px solid var(--inspect-muted); height: 25px; }
+.graph-branch.callees::after, .graph-node.callees::after { top: auto; bottom: 100%; }
+.graph-rail { display: flex; gap: 16px; position: relative; padding: 24px 0; }
+.graph-rail::before { content: ''; position: absolute; left: var(--first); right: var(--last); top: 0; border-top: 1px solid var(--inspect-muted); }
+.callers .graph-rail::before { top: auto; bottom: 0; }
+@media (max-width: 940px) {
+  #inspectBtn span { display: none; }
+  #workspaceSwitch button { min-width: 35px; padding-inline: 6px; }
+  #workspaceMenu { left: -36px; }
+}
+@media (max-width: 767px) {
+  #workspaceSwitch button { min-height: 40px; }
+  #appHeader > div:first-child { gap: 6px; }
+  #modelPill { flex-shrink: 1; }
+}
+@media (max-width: 430px) {
+  #inspectorPanel #workspaceTabs button { padding-inline: 6px; font-size: 11.5px; }
+  #workspaceTabs { gap: 0; }
+  #inspectorPanel .inspect-target { padding-inline: 5px; }
+}
+@media (max-height: 540px) {
+  #inspectorPanel[open] { display: flex; overflow-y: auto; }
+  #inspectorPanel [role=tabpanel] { min-height: 280px; }
+}

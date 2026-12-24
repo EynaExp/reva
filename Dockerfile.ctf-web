@@ -1,0 +1,11 @@
+# Lightweight optional sandbox image for web challenges.
+# Build: docker build -f Dockerfile.ctf-web -t reva-ctf-web:latest .
+FROM node:20-alpine
+RUN apk add --no-cache python3 py3-pip curl wget jq git bind-tools \
+    && python3 -m pip install --break-system-packages --no-cache-dir --quiet requests pycryptodome \
+    && adduser -D -u 10001 sandbox \
+    && mkdir -p /workspace/input /workspace/work \
+    && chown -R sandbox:sandbox /workspace
+USER sandbox
+WORKDIR /workspace/work
+CMD ["sleep", "infinity"]

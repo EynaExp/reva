@@ -1,0 +1,20 @@
+FROM ubuntu:26.04
+
+# CLI recon tools used by the leanrea-style agent tools.
+RUN apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+       binutils file grep coreutils ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# REA MCP analyzer container. Mounts the file sandbox volume and exposes `rea mcp`.
+RUN useradd -m -u 10001 -s /bin/sh sandbox \
+    && mkdir -p /workspace/input \
+    && chown -R sandbox:sandbox /workspace
+
+COPY bin/rea /usr/local/bin/rea
+RUN chmod 755 /usr/local/bin/rea
+
+USER sandbox
+WORKDIR /workspace
+
+CMD ["sleep", "infinity"]

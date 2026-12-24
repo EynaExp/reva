@@ -1,0 +1,17 @@
+# Optional sandbox image for Windows/.NET/malware challenges.
+# Build: docker build -f Dockerfile.ctf-windows -t reva-ctf-windows:latest .
+FROM ubuntu:26.04
+RUN apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+       python3 python3-pip python3-dev build-essential ca-certificates git \
+       wine64 winetricks mono-devel \
+    && python3 -m pip install --break-system-packages --no-cache-dir --quiet \
+       pefile floss capstone pycryptodome \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -m -u 10001 -s /bin/sh sandbox \
+    && mkdir -p /workspace/input /workspace/work \
+    && chown -R sandbox:sandbox /workspace
+ENV PATH="/home/sandbox/.local/bin:${PATH}" WINEDEBUG=-all
+USER sandbox
+WORKDIR /workspace/work
+CMD ["sleep", "infinity"]

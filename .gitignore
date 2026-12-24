@@ -1,0 +1,14 @@
+node_modules/
+/data/
+config.local.json
+.env
+.env.*
+*.log
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.DS_Store

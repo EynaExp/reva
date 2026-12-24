@@ -1,0 +1,33 @@
+{
+  "name": "reva",
+  "version": "1.0.0",
+  "description": "REVA - per-file Docker sandbox + REA MCP reverse engineering with an AI analyst",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "build:css": "tailwindcss -i ./styles/tailwind.css -o ./public/vendor/tailwind.css --minify",
+    "build:assets": "npm run build:css && node scripts/build-vendor.mjs",
+    "build:zword": "node scripts/build-zword.mjs",
+    "eval:analysis": "node scripts/evaluate-analysis.mjs",
+    "test:browser": "node scripts/test-browser.mjs",
+    "build:images": "docker build -f Dockerfile.sandbox -t reva-sandbox:latest . && docker build -f Dockerfile.mcp -t reva-mcp:latest .",
+    "rea:update": "bash update-rea.sh",
+    "test": "node --test test/*.test.mjs",
+    "build:ctf": "bash build-ctf-images.sh"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "ipaddr.js": "^2.5.0",
+    "multer": "^2.5.0",
+    "undici": "^7.30.5",
+    "uuid": "^11.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "dompurify": "^3.5.0",
+    "marked": "^15.0.12",
+    "tailwindcss": "^4.3.5"
+  }
+}

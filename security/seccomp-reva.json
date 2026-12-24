@@ -1,0 +1,16 @@
+{
+  "defaultAction": "SCMP_ACT_ALLOW",
+  "syscalls": [
+    {
+      "names": [
+        "kexec_load", "init_module", "finit_module", "delete_module",
+        "bpf", "perf_event_open", "userfaultfd",
+        "mount", "umount2", "pivot_root", "chroot", "setns", "unshare",
+        "iopl", "ioperm", "acct", "quotactl", "reboot", "swapon", "swapoff",
+        "syslog", "process_vm_readv", "process_vm_writev"
+      ],
+      "action": "SCMP_ACT_ERRNO",
+      "errnoRet": 1
+    }
+  ]
+}

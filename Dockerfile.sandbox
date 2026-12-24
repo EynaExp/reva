@@ -1,0 +1,100 @@
+FROM ubuntu:26.04
+
+# Minimal container that holds the uploaded file in isolation and, when an
+# admin enables "Agent sandbox tools", gives the model a small RE/CTF
+# toolchain (python + compilers + debuggers) so it can build patches/keygens.
+RUN apt-get -o Acquire::ForceIPv4=true update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true install -y -qq --no-install-recommends \
+        ca-certificates \
+        python3 \
+        python3-pip \
+        python3-venv \
+        python3-dev \
+        build-essential \
+        binutils \
+        file \
+        xxd \
+        bsdextrautils \
+        nasm \
+        git \
+        curl \
+        unzip \
+        zip \
+        p7zip-full \
+        patchelf \
+        strace \
+        gdb \
+        checksec \
+        radare2 \
+        upx-ucl \
+        ruby \
+        socat \
+        netcat-openbsd \
+        binwalk \
+        foremost \
+        john \
+        hashcat \
+        qemu-user \
+    && rm -rf /var/lib/apt/lists/*
+
+# Common reverse-engineering / solving libraries, baked in so they also work
+# with the sandbox network disabled.
+RUN python3 -m pip install --break-system-packages --no-cache-dir --quiet \
+        z3-solver \
+        capstone \
+        pyelftools \
+        pycryptodome \
+        pefile \
+        lief \
+        unicorn \
+        requests \
+        pwntools \
+        ROPgadget \
+        volatility3 \
+    && rm -rf /root/.cache/pip
+
+# ropper needs filebytes, whose 0.10.2 setup.py still uses the removed
+# ast.Str API on Python 3.14; install the pure-Python module directly.
+RUN curl -4 -fsSL --retry 5 --retry-all-errors --connect-timeout 20 -o /tmp/filebytes.tar.gz \
+        https://files.pythonhosted.org/packages/01/44/4ea92a74ca7d7940a29d6c437f62a91fd05d43bfa04fc8306b5dc541d01d/filebytes-0.10.2.tar.gz \
+    && tar -xzf /tmp/filebytes.tar.gz -C /tmp \
+    && cp -r /tmp/filebytes-0.10.2/filebytes \
+        "$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" \
+    && python3 -m pip install --break-system-packages --no-cache-dir --quiet --no-deps ropper \
+    && rm -rf /tmp/filebytes* /root/.cache/pip
+
+# Real Ruby one_gadget CLI for ret2libc work.
+RUN gem install --no-document one_gadget -v 2.1.1 \
+    && rm -rf /root/.gem /var/lib/gems/*/doc
+
+# GDB enhancements (pinned snapshots).
+RUN curl -4 -fsSL --retry 5 --retry-all-errors --connect-timeout 20 -o /opt/gef.py \
+        https://raw.githubusercontent.com/hugsy/gef/96d4e9fb2edee67463e45f43a34b73fcf9cc499b/gef.py \
+    && mkdir -p /opt/peda \
+    && curl -4 -fsSL --retry 5 --retry-all-errors --connect-timeout 20 -o /tmp/peda.tar.gz \
+        https://github.com/longld/peda/archive/84d38bda505941ba823db7f6c1bcca1e485a2d43.tar.gz \
+    && tar -xzf /tmp/peda.tar.gz -C /opt/peda --strip-components=1 \
+    && rm -f /tmp/peda.tar.gz /opt/peda/lib/six.py \
+    && printf '%s\n' \
+        '#!/bin/sh' \
+        'exec /usr/bin/gdb -q -nx -ex "source /opt/gef.py" "$@"' \
+        > /usr/local/bin/gdb-gef \
+    && printf '%s\n' \
+        '#!/bin/sh' \
+        'export PYTHONWARNINGS=ignore' \
+        'exec /usr/bin/gdb -q -nx -ex "source /opt/peda/peda.py" "$@"' \
+        > /usr/local/bin/gdb-peda \
+    && chmod 755 /usr/local/bin/gdb-gef /usr/local/bin/gdb-peda \
+    && chmod -R a+rX /opt/gef.py /opt/peda
+
+RUN useradd -m -u 10001 -s /bin/sh sandbox \
+    && mkdir -p /workspace/input /workspace/work \
+    && chown -R sandbox:sandbox /workspace
+
+ENV PATH="/home/sandbox/.local/bin:${PATH}"
+ENV PIP_BREAK_SYSTEM_PACKAGES=1
+
+USER sandbox
+WORKDIR /workspace
+
+CMD ["sleep", "infinity"]
