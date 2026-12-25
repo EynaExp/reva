@@ -270,9 +270,28 @@ try {
   check(true, 'An unmatched skills search shows a clear empty state');
   await evaluate(`document.getElementById('skillsSearch').value='';document.getElementById('skillsSearch').dispatchEvent(new Event('input'));document.querySelector('#skillsList .skill-option').click()`);
   check(await evaluate(`document.getElementById('chatSkillsCount').textContent === '1' && !document.getElementById('chatSkillsCount').hidden && document.querySelector('#skillsList .skill-option').getAttribute('aria-pressed') === 'true'`), 'Selecting a skill updates its check state and the composer badge');
+  await evaluate(`document.getElementById('skillsMenuSelectAll').click()`);
+  const selectAllDebug = await evaluate(`(()=>{const options=[...document.querySelectorAll('#skillsList .skill-option')];return{len:options.length,count:document.getElementById('chatSkillsCount').textContent,pressed:options.map(option=>option.getAttribute('aria-pressed')),disabled:document.getElementById('skillsMenuSelectAll').disabled,activeIsFirst:document.activeElement===options[0],activeTag:document.activeElement?.tagName,activeId:document.activeElement?.id,activeClass:document.activeElement?.className}})()`);
+  check(selectAllDebug.len>=5&&selectAllDebug.count===String(selectAllDebug.len)&&selectAllDebug.pressed.every(value=>value==='true')&&selectAllDebug.disabled&&selectAllDebug.activeIsFirst, `Select all chooses every visible skill and moves focus to keep keyboard use flowing (${JSON.stringify(selectAllDebug)})`);
   await evaluate(`document.getElementById('skillsMenuClear').click()`);
-  check(await evaluate(`document.getElementById('chatSkillsCount').hidden && ![...document.querySelectorAll('#skillsList .skill-option')].some(option => option.getAttribute('aria-pressed') === 'true')`), 'Clear removes every selected skill from the request');
+  check(await evaluate(`document.getElementById('chatSkillsCount').hidden && ![...document.querySelectorAll('#skillsList .skill-option')].some(option => option.getAttribute('aria-pressed') === 'true') && !document.getElementById('skillsMenuSelectAll').disabled`), 'Clear removes every selected skill from the request');
   await evaluate(`document.getElementById('skillsSearch').focus()`);
+  const skillsKey = async (key, code, vk) => {
+    await tab('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk });
+    await tab('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk });
+  };
+  await skillsKey('Home', 'Home', 36);
+  check(await evaluate(`document.activeElement === document.getElementById('skillsSearch')`), 'Home and End stay in the skills search input so caret movement is not hijacked');
+  await skillsKey('ArrowDown', 'ArrowDown', 40);
+  check(await evaluate(`document.activeElement === document.querySelector('#skillsList .skill-option')`), 'ArrowDown moves focus from the skills search into the first option');
+  await skillsKey('End', 'End', 35);
+  check(await evaluate(`document.activeElement === [...document.querySelectorAll('#skillsList .skill-option')].at(-1)`), 'End jumps focus to the last skill option');
+  await skillsKey('ArrowUp', 'ArrowUp', 38);
+  check(await evaluate(`document.activeElement === [...document.querySelectorAll('#skillsList .skill-option')].at(-2)`), 'ArrowUp moves focus to the previous skill option');
+  await skillsKey('Home', 'Home', 36);
+  await evaluate(`document.querySelector('#skillsList .skill-option').click()`);
+  check(await evaluate(`document.activeElement === document.querySelector('#skillsList .skill-option') && document.activeElement.getAttribute('aria-pressed') === 'true' && document.getElementById('chatSkillsCount').textContent === '1'`), 'Toggling a skill from the keyboard keeps focus on its re-rendered option');
+  await evaluate(`document.getElementById('skillsMenuClear').click();document.getElementById('skillsSearch').focus()`);
   await tab('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await tab('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await wait(`document.getElementById('skillsMenu').classList.contains('hidden')`);
@@ -605,8 +624,12 @@ try {
   }
   for (const width of [1440, 390]) {
     await tab('Emulation.setDeviceMetricsOverride', { width, height: width === 390 ? 844 : 900, deviceScaleFactor: 1, mobile: width === 390 });
-    const composerLayout = await evaluate(`(async()=>{const input=document.getElementById('chatInput');input.value='Choose a model';input.dispatchEvent(new Event('input'));await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await Promise.allSettled(document.getElementById('chatActionSlot').getAnimations().map(animation=>animation.finished));const rect=id=>document.getElementById(id).getBoundingClientRect(),form=rect('chatForm'),draft=rect('chatInput'),model=rect('chatModelBtn'),send=rect('chatSendBtn');return{fits:model.left>=draft.right-1&&send.left>=model.right&&send.right<=form.right,modelHeight:model.height,inputWidth:draft.width}})()`);
-    check(composerLayout.fits&&composerLayout.modelHeight>=43.5&&composerLayout.inputWidth>=80, `The model selector and Send fit inside the composer with usable draft space at ${width}px (${JSON.stringify(composerLayout)})`);
+    const composerLayout = await evaluate(`(async()=>{const input=document.getElementById('chatInput');input.value='Choose a model';input.dispatchEvent(new Event('input'));await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await Promise.allSettled(document.getElementById('chatActionSlot').getAnimations().map(animation=>animation.finished));const rect=id=>document.getElementById(id).getBoundingClientRect(),form=rect('chatForm'),draft=rect('chatInput'),model=rect('chatModelBtn'),send=rect('chatSendBtn');const touchTargets=['chatAttachBtn','chatSkillsBtn','chatModelBtn','chatSendBtn'].every(id=>{const r=rect(id);return r.width>=43.5&&r.height>=43.5});return{fits:model.left>=draft.right-1&&send.left>=model.right&&send.right<=form.right,modelHeight:model.height,inputWidth:draft.width,touchTargets,compactModel:innerWidth>=600||(getComputedStyle(document.getElementById('chatModelLabel')).display==='none'&&getComputedStyle(document.querySelector('#chatModelBtn .chat-model-icon')).display==='block')}})()`);
+    check(composerLayout.fits&&composerLayout.modelHeight>=43.5&&composerLayout.inputWidth>=80&&composerLayout.touchTargets&&composerLayout.compactModel, `The model selector and Send fit inside the composer with usable draft space and 44px targets at ${width}px (${JSON.stringify(composerLayout)})`);
+    if (width === 390) {
+      const toastClear = await evaluate(`(async()=>{const toast=document.getElementById('toast'),form=document.getElementById('chatForm'),previous={text:toast.textContent,hidden:toast.classList.contains('hidden')};toast.textContent='Layout check';toast.classList.remove('hidden');await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const t=toast.getBoundingClientRect(),f=form.getBoundingClientRect();const clear=t.bottom<=f.top+.5||t.top>=f.bottom-.5;toast.textContent=previous.text;toast.classList.toggle('hidden',previous.hidden);return{clear,toastBottom:t.bottom,formTop:f.top}})()`);
+      check(toastClear.clear, `Toasts sit clear of the composer at ${width}px (${JSON.stringify(toastClear)})`);
+    }
     const panelOverflow = await evaluate(`(() => {const panel=document.getElementById('filePanel'),list=document.getElementById('filePanelList'),row=list.firstElementChild;const extras=Array.from({length:40},()=>row.cloneNode(true));list.append(...extras);const result={scrolls:list.scrollHeight>list.clientHeight,contained:panel.offsetHeight<=document.querySelector('#workbenchView > div').clientHeight,viewportBound:innerWidth>=1024||panel.offsetHeight<=innerHeight*.32+1};extras.forEach(extra=>extra.remove());return result})()`);
     check(panelOverflow.scrolls&&panelOverflow.contained&&panelOverflow.viewportBound, `Long file lists scroll within a content-sized panel at ${width}px`);
     const metrics = await evaluate(`(() => { const r=id=>{const e=document.getElementById(id),b=e.getBoundingClientRect();return{x:b.x,y:b.y,width:b.width,height:b.height,right:b.right,bottom:b.bottom,visible:!!e.getClientRects().length}};const a=r('chatSendBtn'),b=r('themeToggleBtn');const logo=document.querySelector('#appHeader img').getBoundingClientRect(),model=r('modelPill');return{width:innerWidth,scrollWidth:document.documentElement.scrollWidth,themeVisible:b.visible,composerOverlap:b.visible&&a.x<b.right&&a.right>b.x&&a.y<b.bottom&&a.bottom>b.y,logoModelOverlap:logo.x<model.right&&logo.right>model.x,cssLoaded:getComputedStyle(document.body).display==='flex'};})()`);
@@ -658,6 +681,8 @@ try {
     await modelEvaluate(`document.getElementById('modelPill').click()`);
     await modelWait(`document.querySelector('.model-choice.model-default')`);
     check(await modelEvaluate(`document.getElementById('modelOptions').textContent.includes('MODELS ALLOWED FOR YOUR ACCOUNT')&&!!document.querySelector('.model-choice[data-model="assigned-model-one"]')&&!!document.querySelector('.model-choice.model-personal')`), 'The model picker labels administrator-allowed models and keeps the personal provider option');
+    const groupedPicker = await modelEvaluate(`(()=>{const groups=[...document.querySelectorAll('#modelOptions .model-picker-group')];const label=group=>document.getElementById(group.getAttribute('aria-labelledby'))?.textContent;return{count:groups.length,labels:groups.map(label),defaultInFirst:!!groups[0]?.querySelector('.model-choice.model-default'),allowedInSecond:!!groups[1]?.querySelector('.model-choice[data-model="assigned-model-one"]'),personalInThird:!!groups[2]?.querySelector('.model-choice.model-personal')}})()`);
+    check(groupedPicker.count === 3 && groupedPicker.labels.join('|') === 'ACCOUNT DEFAULT|MODELS ALLOWED FOR YOUR ACCOUNT|PERSONAL PROVIDER' && groupedPicker.defaultInFirst && groupedPicker.allowedInSecond && groupedPicker.personalInThird, `The model picker groups account default, allowed models and personal provider choices (${JSON.stringify(groupedPicker)})`);
     await modelEvaluate(`document.querySelector('.model-choice.model-default').click()`);
     await modelWait(`document.getElementById('modelPill').textContent==='assigned-model-one'`);
     check(true, 'Regular users can switch back to their account default model');
@@ -821,6 +846,8 @@ try {
   await evaluate(`document.getElementById('toast').classList.add('hidden')`);
   const skillsShot = await tab('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(output, 'reva-admin-skills.png'), Buffer.from(skillsShot.data, 'base64'));
+  const adminMobile = await evaluate(`(()=>{const nav=document.querySelector('#adminModal .admin-nav').getBoundingClientRect(),header=document.querySelector('#adminModal .admin-header').getBoundingClientRect(),closeBtn=document.getElementById('adminCloseBtn').getBoundingClientRect(),content=document.getElementById('adminContent').getBoundingClientRect(),activeTab=document.querySelector('#adminModal .admin-nav .admin-tab.active').getBoundingClientRect(),wrap=document.querySelector('#adminSkillsPanel .border.rounded-lg');return{viewport:innerWidth,navBelowHeader:nav.top>=header.bottom-1,navAboveContent:nav.bottom<=content.top+1,navFits:nav.left>=-1&&nav.right<=innerWidth+1,tabVisible:activeTab.width>30&&activeTab.height>=32&&activeTab.right<=innerWidth+1,headerCompact:header.height<=110&&closeBtn.width>30&&closeBtn.height>=28&&closeBtn.right<=header.right+1&&closeBtn.top>=header.top-1&&closeBtn.bottom<=header.bottom+1,contentFits:content.right<=innerWidth+1&&document.documentElement.scrollWidth<=innerWidth,tableWrapper:wrap?getComputedStyle(wrap).overflowX:'',tableScrollable:!!wrap&&wrap.scrollWidth>wrap.clientWidth}})()`);
+  check(adminMobile.viewport<=767&&adminMobile.navBelowHeader&&adminMobile.navAboveContent&&adminMobile.navFits&&adminMobile.tabVisible&&adminMobile.headerCompact&&adminMobile.contentFits&&['auto','scroll'].includes(adminMobile.tableWrapper)&&adminMobile.tableScrollable, `The admin panel keeps a compact header, stacks horizontal tabs above the content and contains wide tables at ${adminMobile.viewport}px (${JSON.stringify(adminMobile)})`);
   await evaluate(`document.querySelector('.admin-tab[data-tab="users"]').click();document.getElementById('openAddUserBtn').click()`);
   await wait(`document.getElementById('addUserModal').open`);
   check(await evaluate(`document.getElementById('newMaxSandboxes').value==='0'&&document.querySelector('label[for="newMaxSandboxes"]')!==null`), 'Create-user dialog has a labeled online sandbox cap with unlimited as the default');
@@ -834,6 +861,10 @@ try {
   check(await evaluate(`(()=>{const s=getComputedStyle(document.getElementById('newAllowedList'));return s.overflowY==='auto'&&(s.scrollbarWidth==='thin'||s.scrollbarColor!=='auto')})()`), 'Allowed-models list uses the app scrollbar styling');
   await evaluate(`document.getElementById('newAllowedSearch').value='';document.getElementById('newAllowedSearch').dispatchEvent(new Event('input'))`);
   await wait(`document.querySelectorAll('#newAllowedList .model-policy-option').length>=2`);
+  await evaluate(`document.getElementById('newPolicyMode').value='inherit';document.querySelector('#newAllowedList input').click()`);
+  check(await evaluate(`document.getElementById('newPolicyMode').value==='allowed'&&document.querySelectorAll('#newAllowedList input:checked').length===1`), 'Checking an allowed model with an inherit policy switches the mode to allowed');
+  await evaluate(`document.querySelector('#newAllowedList input:checked').click()`);
+  check(await evaluate(`document.getElementById('newPolicyMode').value==='inherit'&&document.querySelectorAll('#newAllowedList input:checked').length===0`), 'Unchecking the last auto-selected model reverts the policy mode to inherit');
   await evaluate(`document.getElementById('newPolicyMode').value='allowed';document.getElementById('addUserForm').requestSubmit()`);
   await wait(`document.getElementById('addUserError').textContent.includes('at least one allowed model')`);
   check(await evaluate(`document.getElementById('addUserModal').open&&document.activeElement===document.getElementById('newAllowedSearch')`), 'Allowed policy without a model is blocked and focuses the model search with an announced error');

@@ -26,19 +26,21 @@ Legend: **Fixed** shipped in the current working tree · **Open** still to do ·
 | A-14 | Medium | Admin skills | Skills were shown as stacked cards with the create form always open, hard to scan or search. | Replaced with a searchable table (name, description, agents, status, actions) plus an **Add skill** dialog for create/edit. |
 | A-15 | Low | Activity header | The top spinner looked identical to the sub-row spinners. | Header spinner now uses the heading color and a pulsing scale/opacity animation; sub-row spinners keep the green three-dot bounce. |
 | A-16 | Low | Login captcha | Users could type lowercase captcha characters even though the code is uppercase. | Captcha input now uppercases typed letters, uses `autocapitalize="characters"` and uppercase CSS. |
+| A-17 | High | Mobile composer | On ≤767px the attach and skills buttons shrank to 36px, below the 44px touch target guideline, while the model pill consumed 92px. | Attach, skills, model and Send are now 44px targets on phones; the model pill collapses to a 44px icon button with its full name in the accessible label and tooltip. |
+| A-18 | Medium | Model policy | After auto-switching from `inherit` to `allowed`, unchecking the last model left the policy in an invalid `allowed` mode. | The mode now reverts to `inherit` when the last model is unchecked and the switch was automatic; manual mode changes are left untouched. |
+| A-19 | Medium | Chat skills picker | Long lists had no select-all shortcut, keyboard arrow navigation or focus retention after toggling. | Added **Select all** (disabled when every visible skill is selected), Arrow/Home/End navigation, focus retention across re-renders and composed-path outside-click handling. |
+| A-20 | Low | Model picker | Allowed models, account default and personal provider were a flat list with weak grouping. | Choices are now grouped under labelled sections (`ACCOUNT DEFAULT`, `MODELS ALLOWED FOR YOUR ACCOUNT`, `PERSONAL PROVIDER`; admins see `WORKSPACE MODELS`). |
+| A-21 | Low | Chat skills picker | Switching sessions or entering the workbench could leave the popover open. | Session switches and workbench entry now close the skills menu. |
+| A-22 | Medium | Admin panel | At phone widths the fixed sidebar left ~198px of content and clipped tables sideways. | Below 767px the sidebar becomes a horizontally scrollable tab bar above the content, the header stays compact, and skill/user tables scroll inside their card without page overflow. |
+| A-23 | Low | Mobile toasts | Fixed bottom-right toasts overlapped the composer while typing. | On phones toasts are anchored below the header, spanning the viewport above the composer. |
 
 ## Open for production
 
 | ID | Severity | Area | Finding | Recommended fix |
 | --- | --- | --- | --- | --- |
 | P-01 | High | Forms | Login, add/edit user and provider dialogs show inline errors but no focusable error summary with links per WCAG 2.2. | Add a `role="alert" tabindex="-1"` summary at the top of each dialog and link items to fields. |
-| P-02 | High | Mobile composer | On ≤767px the attach and skills buttons shrink to 36px to keep input space, below the 44px mobile target guideline. | Reduce the model pill footprint or move skills into an overflow action so both stay ≥44px. |
 | P-03 | Medium | Admin users | Username/password are validated only on submit; no inline blur validation. | Add blur validation with `aria-describedby` messages. |
-| P-04 | Medium | Model policy | Changing mode to `allowed` after unchecking every model still leaves the mode select on `allowed`; submit now blocks it, but the UI could revert. | Revert to `inherit` when the last model is unchecked and the mode was auto-set. |
-| P-05 | Medium | Skills picker | Long lists have no “Select all / Clear” affordance and no keyboard arrow navigation between options. | Add optional select-all and roving focus or proper listbox keyboard support. |
 | P-06 | Low | Admin skills | Instruction preview is shown inline in full (scrollable); very long skills make the panel tall. | Collapse instructions behind a summary, or clamp with a “Show more”. |
-| P-07 | Low | Model picker | The personal-provider choice is a single button; there is no visual grouping between allowed, default and personal choices. | Wrap choices in labelled sections. |
-| P-08 | Low | Skills picker | Closing the menu on session switch is implicit; `exitWorkbench` closes it but `selectSession`/resume paths do not. | Close the menu whenever `state.session` changes. |
 
 ## Verification used
 

@@ -1091,6 +1091,7 @@ html.light .chat-skills:hover, html.light .chat-skills[aria-expanded="true"] { b
   font-size: 11px;
   font-weight: 500;
 }
+.skills-menu-actions { display: flex; align-items: center; gap: 2px; flex: none; }
 .skills-menu-head button {
   border: 0;
   background: transparent;
@@ -1100,7 +1101,8 @@ html.light .chat-skills:hover, html.light .chat-skills[aria-expanded="true"] { b
   padding: 2px 4px;
   border-radius: 4px;
 }
-.skills-menu-head button:hover { color: #f4f4f5; background: rgba(255,255,255,.05); }
+.skills-menu-head button:hover:not(:disabled) { color: #f4f4f5; background: rgba(255,255,255,.05); }
+.skills-menu-head button:disabled { opacity: .4; cursor: default; }
 .skills-menu :is(button, input):focus-visible { outline: 2px solid #a1a1aa; outline-offset: 2px; }
 #skillsSearch {
   margin: 0 10px 8px;
@@ -1154,6 +1156,9 @@ html.light .chat-skills:hover, html.light .chat-skills[aria-expanded="true"] { b
 .skills-empty { padding: 10px; color: #71717a; font-size: 11px; text-align: center; }
 html.light .skills-menu { border-color: #d4d4d8; background: #fafafa; box-shadow: 0 12px 32px rgba(0,0,0,.15); }
 html.light .skills-menu-head { color: #3f3f46; }
+html.light .skills-menu-head button { color: #52525b; }
+html.light .skills-menu-head button:hover:not(:disabled) { color: #18181b; background: rgba(0,0,0,.05); }
+html.light .skill-option-check { color: #059669; }
 html.light #skillsSearch { border-color: #d4d4d8; background: #fff; color: #18181b; }
 html.light .skills-list { scrollbar-color: #a1a1aa transparent; }
 html.light .skills-list::-webkit-scrollbar-thumb { background: #a1a1aa; background-clip: padding-box; }
@@ -1204,6 +1209,7 @@ html.light .skill-option-name { color: #18181b; }
   cursor: pointer;
 }
 .chat-model-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-model-icon { display: none; }
 .chat-model svg { flex-shrink: 0; }
 .chat-model:hover:not(:disabled) { background: #27272a; border-color: #71717a; color: #fafafa; }
 .chat-model:focus-visible { outline: 2px solid #a1a1aa; outline-offset: 2px; }
@@ -1575,9 +1581,11 @@ html.light .chat-chart .chart-series-3 { color: #7c3aed; }
 @media (max-width: 767px) {
   .chat-input { font-size: 16px; }
   .chat-composer { gap: 0; }
-  .chat-attach, .chat-skills { width: 36px; height: 36px; flex: 0 0 36px; }
-  .chat-action-slot { --chat-actions-width: 142px; }
-  .chat-model { flex-basis: 92px; width: 92px; padding: 0 8px; }
+  .chat-attach, .chat-skills { width: 44px; height: 44px; flex: 0 0 44px; }
+  .chat-action-slot { --chat-actions-width: 94px; }
+  .chat-model { flex-basis: 44px; width: 44px; padding: 0; border-radius: 50%; }
+  .chat-model-label, .chat-model-caret { display: none; }
+  .chat-model-icon { display: block; }
 }
 @media (prefers-reduced-motion: reduce) {
   .thinking-dot, .thinking-dot > span { animation: none; opacity: 1; transform: none; }
@@ -1654,3 +1662,68 @@ tbody tr { transition: background-color var(--motion-fast) ease; }
   padding-right: 8px;
 }
 #appHeader { padding-right: 8px; }
+
+/* Grouped model picker */
+.model-picker-group { display: flex; flex-direction: column; gap: 6px; }
+.model-picker-group + .model-picker-group {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid #27272a;
+}
+.model-picker-label {
+  padding: 0 2px;
+  color: #71717a;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+html.light .model-picker-group + .model-picker-group { border-color: #e4e4e7; }
+html.light .model-picker-label { color: #52525b; }
+
+/* Keep toasts clear of the mobile composer. */
+@media (max-width: 767px) {
+  #toast:not(.hidden) {
+    top: 64px;
+    right: 12px;
+    bottom: auto;
+    left: 12px;
+    text-align: center;
+  }
+}
+
+/* Administration full-screen panel: horizontal tabs and scrollable tables on phones. */
+@media (max-width: 767px) {
+  #adminModal .admin-header { flex-wrap: wrap; gap: 6px 12px; padding: 10px 12px; }
+  #adminModal .admin-header > div { flex: 1 1 180px; min-width: 0; }
+  #adminModal .admin-header > button { flex: 0 0 auto; white-space: nowrap; }
+  #adminModal .admin-layout { flex-direction: column; }
+  #adminModal .admin-nav {
+    width: 100%;
+    flex: 0 0 auto;
+    flex-direction: row;
+    gap: 2px;
+    padding: 6px 8px;
+    border-right: 0;
+    border-bottom: 1px solid #27272a;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: #52525b transparent;
+  }
+  #adminModal .admin-nav::-webkit-scrollbar { height: 6px; }
+  #adminModal .admin-nav::-webkit-scrollbar-thumb {
+    background: #3f4f4b;
+    border-radius: 999px;
+  }
+  html.light #adminModal .admin-nav { scrollbar-color: #a1a1aa transparent; }
+  html.light #adminModal .admin-nav::-webkit-scrollbar-thumb { background: #a1a1aa; }
+  #adminModal .admin-nav .admin-tab {
+    width: auto;
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 8px 10px;
+    white-space: nowrap;
+  }
+  #adminModal .admin-content { padding: 12px; }
+  #adminModal :is(#adminUsersPanel, #adminSkillsPanel) table { min-width: 38rem; }
+}

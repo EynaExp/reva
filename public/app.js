@@ -108,7 +108,7 @@ const els = {
   filePanelAddBtn: $('filePanelAddBtn'), filePanelFolderBtn: $('filePanelFolderBtn'), filePanelToggleBtn: $('filePanelToggleBtn'),
   chatMessages: $('chatMessages'), chatForm: $('chatForm'), chatInput: $('chatInput'), chatSendBtn: $('chatSendBtn'), chatAttachBtn: $('chatAttachBtn'), chatActionSlot: $('chatActionSlot'),
   chatSkillsBtn: $('chatSkillsBtn'), chatSkillsCount: $('chatSkillsCount'), skillsMenu: $('skillsMenu'),
-  skillsSearch: $('skillsSearch'), skillsList: $('skillsList'), skillsEmpty: $('skillsEmpty'), skillsMenuClear: $('skillsMenuClear'),
+  skillsSearch: $('skillsSearch'), skillsList: $('skillsList'), skillsEmpty: $('skillsEmpty'), skillsMenuClear: $('skillsMenuClear'), skillsMenuSelectAll: $('skillsMenuSelectAll'),
   chatModelBtn: $('chatModelBtn'), chatModelLabel: $('chatModelLabel'),
   chatIndex: $('chatIndex'), chatIndexMarkers: $('chatIndexMarkers'), chatIndexPreview: $('chatIndexPreview'), chatLibraryBtn: $('chatLibraryBtn'),
   chatLibraryModal: $('chatLibraryModal'), chatLibrarySearch: $('chatLibrarySearch'), chatLibraryResults: $('chatLibraryResults'), chatLibraryCount: $('chatLibraryCount'), chatLibraryClose: $('chatLibraryClose'),
@@ -604,6 +604,7 @@ function renderSessions() {
 async function selectSession(id) {
   if (state.openingSessions.has(id)) return;
   saveChatDraft();
+  closeSkillsMenu();
   state.jobWatcher?.abort();
   state.viewToken++;
   resetChatAction();
@@ -1065,6 +1066,7 @@ function playWorkspaceOpenAnimation() {
 
 function enterWorkbench(restore = false) {
   const s = state.session;
+  closeSkillsMenu();
   els.chatInput.value = chatDrafts.get(state.user?.id, s.id);
   localStorage.setItem(`reva_active_session_${state.user.id}`, s.id);
   els.uploadView.classList.add('hidden');
@@ -1162,25 +1164,38 @@ function updateSkillsButton() {
   els.chatSkillsBtn.setAttribute('aria-label', count ? `${count} skill${count === 1 ? '' : 's'} selected — choose skills` : 'Choose skills for this request');
 }
 
-function renderSkillsList() {
+function visibleChatSkills() {
   const query = els.skillsSearch.value.trim().toLowerCase();
-  const skills = state.availableSkills.filter((skill) => !query
+  return state.availableSkills.filter((skill) => !query
     || skill.name.toLowerCase().includes(query)
     || (skill.description || '').toLowerCase().includes(query));
+}
+
+function syncSkillsSelectAll(skills) {
+  if (!els.skillsMenuSelectAll) return;
+  els.skillsMenuSelectAll.disabled = !skills.length
+    || skills.every((skill) => state.selectedSkills.includes(skill.id));
+}
+
+function renderSkillsList() {
+  const skills = visibleChatSkills();
   els.skillsList.innerHTML = '';
   if (!state.availableSkills.length) {
     els.skillsEmpty.textContent = 'No skills are enabled. An administrator can add them in Admin → Skills.';
     els.skillsEmpty.classList.remove('hidden');
+    syncSkillsSelectAll([]);
     positionSkillsMenu();
     return;
   }
   if (!skills.length) {
     els.skillsEmpty.textContent = 'No skills match your search.';
     els.skillsEmpty.classList.remove('hidden');
+    syncSkillsSelectAll([]);
     positionSkillsMenu();
     return;
   }
   els.skillsEmpty.classList.add('hidden');
+  syncSkillsSelectAll(skills);
   for (const skill of skills) {
     const selected = state.selectedSkills.includes(skill.id);
     const option = document.createElement('button');
@@ -1253,6 +1268,7 @@ function closeSkillsMenu() {
 
 function toggleSelectedSkill(id) {
   if (!id) return;
+  const focusInList = els.skillsList.contains(document.activeElement);
   if (state.selectedSkills.includes(id)) {
     state.selectedSkills = state.selectedSkills.filter((skillId) => skillId !== id);
   } else if (state.selectedSkills.length < 20) {
@@ -1264,6 +1280,10 @@ function toggleSelectedSkill(id) {
   writeSelectedSkills();
   updateSkillsButton();
   renderSkillsList();
+  if (focusInList) {
+    const next = els.skillsList.querySelector(`.skill-option[data-skill-id="${CSS.escape(id)}"]`) || els.skillsSearch;
+    next.focus();
+  }
 }
 
 els.chatSkillsBtn.addEventListener('click', () => {
@@ -1277,13 +1297,46 @@ els.skillsMenuClear.addEventListener('click', () => {
   updateSkillsButton();
   renderSkillsList();
 });
+els.skillsMenuSelectAll.addEventListener('click', () => {
+  const next = new Set(state.selectedSkills);
+  let capped = false;
+  for (const skill of visibleChatSkills()) {
+    if (next.has(skill.id)) continue;
+    if (next.size >= 20) {
+      capped = true;
+      break;
+    }
+    next.add(skill.id);
+  }
+  state.selectedSkills = [...next];
+  writeSelectedSkills();
+  updateSkillsButton();
+  renderSkillsList();
+  if (els.skillsMenuSelectAll.disabled) els.skillsList.querySelector('.skill-option')?.focus();
+  if (capped) showToast('You can select up to 20 skills for a request.');
+});
 els.skillsList.addEventListener('click', (event) => {
   const option = event.target.closest('.skill-option');
   if (option) toggleSelectedSkill(option.dataset.skillId);
 });
+els.skillsMenu.addEventListener('keydown', (event) => {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  const options = [...els.skillsList.querySelectorAll('.skill-option')];
+  if (!options.length) return;
+  const inSearch = event.target === els.skillsSearch;
+  if (inSearch && (event.key === 'Home' || event.key === 'End')) return;
+  const index = options.indexOf(document.activeElement);
+  event.preventDefault();
+  if (event.key === 'Home') options[0].focus();
+  else if (event.key === 'End') options[options.length - 1].focus();
+  else if (event.key === 'ArrowDown') options[index < 0 ? 0 : Math.min(index + 1, options.length - 1)].focus();
+  else if (index === 0) els.skillsSearch.focus();
+  else options[index < 0 ? options.length - 1 : index - 1].focus();
+});
 document.addEventListener('click', (event) => {
   if (els.skillsMenu.classList.contains('hidden')) return;
-  if (event.target.closest('#skillsMenu') || event.target.closest('#chatSkillsBtn')) return;
+  const path = event.composedPath();
+  if (path.includes(els.skillsMenu) || path.includes(els.chatSkillsBtn)) return;
   closeSkillsMenu();
 });
 document.addEventListener('keydown', (event) => {
@@ -2730,6 +2783,7 @@ const allowedModelSelections = new WeakMap();
 function renderAllowedModelList(container, selected = []) {
   if (!container) return;
   allowedModelSelections.set(container, new Set(selected));
+  delete container.dataset.autoMode;
   paintAllowedModelList(container);
 }
 
@@ -2757,12 +2811,19 @@ function paintAllowedModelList(container) {
   ).join('');
   container.querySelectorAll('input[type="checkbox"]').forEach((input) => {
     input.addEventListener('change', () => {
+      const mode = container.dataset.mode ? $(container.dataset.mode) : null;
       if (input.checked) {
         chosen.add(input.value);
-        const mode = container.dataset.mode ? $(container.dataset.mode) : null;
-        if (mode && mode.value === 'inherit') mode.value = 'allowed';
+        if (mode && mode.value === 'inherit') {
+          mode.value = 'allowed';
+          container.dataset.autoMode = 'true';
+        }
       } else {
         chosen.delete(input.value);
+        if (mode && chosen.size === 0 && mode.value === 'allowed' && container.dataset.autoMode === 'true') {
+          mode.value = 'inherit';
+          delete container.dataset.autoMode;
+        }
       }
       updateAllowedModelCount(container);
     });
@@ -2786,6 +2847,11 @@ if (els.newAllowedSearch) {
 }
 if (els.editAllowedSearch) {
   els.editAllowedSearch.addEventListener('input', () => paintAllowedModelList(els.editAllowedList));
+}
+for (const [modeSelect, list] of [[els.newPolicyMode, els.newAllowedList], [els.editPolicyMode, els.editAllowedList]]) {
+  modeSelect?.addEventListener('change', () => {
+    if (list) delete list.dataset.autoMode;
+  });
 }
 
 function policyLabel(p) {
@@ -3811,7 +3877,7 @@ async function openModelPicker() {
     <button type="button" class="model-choice w-full text-left text-xs font-mono border rounded-md px-3 py-2 hover:border-zinc-500 cursor-pointer ${
       model === current ? 'text-emerald-400 border-emerald-500/40' : 'text-zinc-300 border-zinc-800'
     }" data-model="${escapeHtml(model)}">${escapeHtml(model)}${model === current ? ' · current' : ''}</button>
-  `);
+  `).join('');
   const hasPersonal = !isAdmin && state.personalLlm?.allowed && state.personalLlm?.configured;
   const personalChoice = !isAdmin
     ? `<button type="button" class="model-choice model-personal w-full text-left text-xs font-mono border rounded-md px-3 py-2 hover:border-zinc-500 cursor-pointer ${
@@ -3822,9 +3888,18 @@ async function openModelPicker() {
   const defaultChoice = !isAdmin
     ? `<button type="button" class="model-choice model-default w-full text-left text-xs font-mono border rounded-md px-3 py-2 hover:border-zinc-500 cursor-pointer ${usingAccountDefault ? 'text-emerald-400 border-emerald-500/40' : 'text-zinc-300 border-zinc-800'}" data-model="">Use account default${usingAccountDefault ? ` · ${escapeHtml(state.modelConfig?.model || 'current')}` : ''}</button>`
     : '';
-  const heading = !isAdmin && models.length ? '<div class="text-[10px] font-medium tracking-wide text-zinc-500 px-0.5 pt-1">MODELS ALLOWED FOR YOUR ACCOUNT</div>' : '';
-  const noModels = models.length ? '' : `<div class="text-xs ${isAdmin ? 'text-amber-400' : 'text-zinc-500'}">${isAdmin ? 'No models available. Open Manage AI models to add a provider.' : 'No selectable workspace models are assigned to this account.'}</div>`;
-  els.modelOptions.innerHTML = [noModels, heading, defaultChoice, ...modelChoices, personalChoice].filter(Boolean).join('');
+  if (isAdmin) {
+    els.modelOptions.innerHTML = models.length
+      ? `<div class="model-picker-group" role="group" aria-labelledby="modelPickerWorkspaceLabel"><div class="model-picker-label" id="modelPickerWorkspaceLabel">WORKSPACE MODELS</div>${modelChoices}</div>`
+      : '<div class="model-picker-group" role="group" aria-label="No models"><div class="text-xs text-amber-400">No models available. Open Manage AI models to add a provider.</div></div>';
+  } else {
+    const userModelNotice = models.length ? '' : '<div class="text-xs text-zinc-500">No selectable workspace models are assigned to this account.</div>';
+    els.modelOptions.innerHTML = [
+      `<div class="model-picker-group" role="group" aria-labelledby="modelPickerDefaultLabel"><div class="model-picker-label" id="modelPickerDefaultLabel">ACCOUNT DEFAULT</div>${defaultChoice}</div>`,
+      `<div class="model-picker-group" role="group" aria-labelledby="modelPickerAllowedLabel"><div class="model-picker-label" id="modelPickerAllowedLabel">MODELS ALLOWED FOR YOUR ACCOUNT</div>${userModelNotice}${modelChoices}</div>`,
+      `<div class="model-picker-group" role="group" aria-labelledby="modelPickerPersonalLabel"><div class="model-picker-label" id="modelPickerPersonalLabel">PERSONAL PROVIDER</div>${personalChoice}</div>`
+    ].join('');
+  }
   els.modelOptions.querySelectorAll('.model-choice').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (btn.classList.contains('model-personal')) {
