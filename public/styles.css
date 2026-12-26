@@ -265,7 +265,17 @@ html.light .technique-chip { border-color: #d4d4d8; color: #18181b; }
   cursor: pointer;
 }
 .menu-item:hover { background: #27272a; color: #fafafa; }
-.menu-version { padding: 2px 12px 6px; color: #71717a; font-size: 10px; line-height: 1; text-align: center; letter-spacing: .04em; }
+
+.sidebar-version {
+  padding: 8px 12px 10px;
+  border-top: 1px solid #27272a;
+  color: #52525b;
+  font-size: 10px;
+  line-height: 1;
+  text-align: center;
+  letter-spacing: .06em;
+}
+html.light .sidebar-version { border-color: #e4e4e7; color: #a1a1aa; }
 
 .admin-tab {
   font-size: 12px;
@@ -401,7 +411,7 @@ html.light .login-wave {
 }
 html.light .login-wave--two { opacity: .06; }
 html.light .login-tagline, html.light .login-label, html.light .login-refresh { color: #52525b; }
-html.light .login-version, html.light .menu-version { color: #71717a; }
+html.light .login-version { color: #71717a; }
 html.light .login-refresh:hover { color: #18181b; }
 html.light #loginForm .login-input { border-bottom-color: #71717a; }
 html.light #loginForm .login-input::placeholder { color: #71717a; }
@@ -722,7 +732,7 @@ html.light .theme-toggle:hover { box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
 }
 #sessionSidebar.is-collapsed { width: 56px; min-width: 56px; }
 #sessionSidebar.is-collapsed .session-sidebar-head { height: 56px; padding: 6px; justify-content: center; }
-#sessionSidebar.is-collapsed :is(#sessionSearch, #sessionUsage, #sessionLoadError, .session-summary, .session-export, .session-rename, .session-delete) { display: none; }
+#sessionSidebar.is-collapsed :is(#sessionSearch, #sessionUsage, #sidebarVersion, #sessionLoadError, .session-summary, .session-export, .session-rename, .session-delete) { display: none; }
 #sessionSidebar.is-collapsed #newSessionBtn { width: 44px; height: 44px; }
 #sessionSidebar.is-collapsed #sessionList { padding: 4px 5px; }
 #sessionSidebar.is-collapsed .session-row { width: 44px; margin-left: auto; margin-right: auto; }

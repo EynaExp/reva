@@ -759,7 +759,8 @@ try {
   }
 
   await evaluate(`document.getElementById('userMenuBtn').click()`);
-  check(await evaluate(`document.querySelector('#userMenu .menu-version')?.textContent.trim()==='v1.1'`), 'The profile menu shows the REVA version');
+  const movedVersion = await evaluate(`(()=>{const version=document.getElementById('sidebarVersion');const usage=document.getElementById('sessionUsage');return{menuVersion:!!document.querySelector('#userMenu .menu-version'),text:version?.textContent.trim(),afterUsage:!!version&&!!usage&&version.previousElementSibling===usage,border:version?getComputedStyle(version).borderTopWidth:''}})()`);
+  check(!movedVersion.menuVersion && movedVersion.text === 'v1.1' && movedVersion.afterUsage && movedVersion.border === '1px', `The version moved from the profile menu into a separated sidebar footer below the usage block (${JSON.stringify(movedVersion)})`);
   const adminMenu = await evaluate(`({adminVisible:!document.getElementById('menuAdminBtn').classList.contains('hidden'),adminLabel:document.getElementById('menuAdminBtn').textContent.trim(),legacy:!!document.getElementById('settingsModal')})`);
   check(adminMenu.adminVisible && adminMenu.adminLabel === 'Admin panel' && !adminMenu.legacy, 'The profile menu exposes a single full admin panel entry');
   await evaluate(`document.getElementById('menuAdminBtn').click()`);
