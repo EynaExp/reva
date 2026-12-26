@@ -6,7 +6,7 @@ export const SKILL_PRESETS = [
   // ---- starter presets (seeded on first run) ----
   {
     key: 're-triage-and-evidence',
-    name: 'RE triage and evidence discipline',
+    name: 'RE-Triage',
     description: 'Identify an artifact, choose the right workflow and keep every claim grounded in evidence',
     category: 'Core workflow',
     starter: true,
@@ -28,7 +28,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'static-binary-analysis',
-    name: 'Static binary analysis and decompilation',
+    name: 'Static-Analysis',
     description: 'Recover behavior, symbols and structures from native binaries with decompilers, disassembly and xrefs',
     category: 'Core workflow',
     starter: true,
@@ -48,7 +48,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'dynamic-analysis-emulation',
-    name: 'Dynamic analysis and emulation',
+    name: 'Dynamic-Analysis',
     description: 'Validate static hypotheses with controlled sandbox runs, debugging, instrumentation and emulation',
     category: 'Core workflow',
     starter: true,
@@ -65,7 +65,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'patch-diff-root-cause',
-    name: 'Patch diff and root-cause analysis',
+    name: 'Patch-Diff',
     description: 'Compare two builds or a patch, locate changed functions and prove the security impact',
     category: 'Core workflow',
     starter: true,
@@ -85,7 +85,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'malware-triage-reporting',
-    name: 'Malware triage and defensive reporting',
+    name: 'Malware-Triage',
     description: 'Triage untrusted samples defensively, extract IOCs and map observed behavior to MITRE ATT&CK',
     category: 'Core workflow',
     starter: true,
@@ -108,7 +108,7 @@ export const SKILL_PRESETS = [
   // ---- optional field presets ----
   {
     key: 'firmware-embedded',
-    name: 'Firmware and embedded analysis',
+    name: 'Firmware-Analysis',
     description: 'Unpack firmware images, map the flash layout and audit bootloaders, root filesystems and services',
     category: 'Firmware & embedded',
     starter: false,
@@ -125,7 +125,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'android-mobile',
-    name: 'Android and mobile app analysis',
+    name: 'Android-Analysis',
     description: 'Analyze APK/DEX/Flutter apps, map manifest components, extract APIs and audit mobile security',
     category: 'Android & mobile',
     starter: false,
@@ -146,7 +146,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'web-js-electron-wasm',
-    name: 'Web, JavaScript, Electron and WASM analysis',
+    name: 'Web-Analysis',
     description: 'Analyze minified JavaScript, source maps, Electron ASAR bundles and WebAssembly modules',
     category: 'Web & JavaScript',
     starter: false,
@@ -169,7 +169,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'dotnet-java-managed',
-    name: '.NET, Java and managed runtime analysis',
+    name: 'Managed-Analysis',
     description: 'Decompile and audit .NET CIL and Java bytecode, including obfuscation and deserialization risks',
     category: 'Managed runtimes',
     starter: false,
@@ -185,7 +185,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'crypto-formats-artifacts',
-    name: 'Crypto, file formats and artifacts',
+    name: 'Crypto-Formats',
     description: 'Recover custom crypto, encrypted strings and data formats, and inspect captures, databases and model files',
     category: 'Crypto & data formats',
     starter: false,
@@ -206,7 +206,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'network-protocols-capture',
-    name: 'Network protocol and capture analysis',
+    name: 'Network-Analysis',
     description: 'Map hosts, endpoints and custom protocols from PCAP, HAR and binary network code',
     category: 'Network & protocols',
     starter: false,
@@ -222,7 +222,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'obfuscation-unpacking-ctf',
-    name: 'Obfuscation, unpacking and CTF analysis',
+    name: 'Obfuscation-CTF',
     description: 'Unpack obfuscated binaries and solve authorized crackmes or CTF challenges with emulation and constraint solving',
     category: 'Obfuscation & CTF',
     starter: false,
@@ -240,7 +240,7 @@ export const SKILL_PRESETS = [
   // ---- kernel and driver presets (previously seeded by default) ----
   {
     key: 'edr-driver-hunt',
-    name: 'EDR/AV kernel driver vulnerability hunting',
+    name: 'Kernel-EDR-Hunt',
     description: 'Manually audit signed EDR/AV kernel drivers for memory-safety and lifecycle bugs',
     category: 'Kernel & drivers',
     starter: false,
@@ -265,7 +265,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'driver-attack-surface',
-    name: 'Windows kernel driver attack-surface mapping',
+    name: 'Kernel-Surface',
     description: 'Enumerate reachable device, IOCTL and filter-manager entry points before deeper analysis',
     category: 'Kernel & drivers',
     starter: false,
@@ -283,7 +283,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'ioctl-dispatch-review',
-    name: 'IOCTL and dispatch routine security review',
+    name: 'IOCTL-Review',
     description: 'Audit IOCTL handlers for unsafe input, buffer and pointer handling',
     category: 'Kernel & drivers',
     starter: false,
@@ -301,7 +301,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'irp-lifecycle-review',
-    name: 'IRP lifecycle and double-completion review',
+    name: 'IRP-Lifecycle',
     description: 'Find double IoCompleteRequest, pending-IRP and lifetime bugs in kernel drivers',
     category: 'Kernel & drivers',
     starter: false,
@@ -319,7 +319,7 @@ export const SKILL_PRESETS = [
   },
   {
     key: 'kernel-crash-triage',
-    name: 'Kernel crash triage and exploitability assessment',
+    name: 'Kernel-Crash-Triage',
     description: 'Turn a driver crash into a minimal, evidence-backed vulnerability report',
     category: 'Kernel & drivers',
     starter: false,
@@ -335,6 +335,46 @@ export const SKILL_PRESETS = [
     ].join('\n'),
   },
 ];
+
+// Preset names that shipped in earlier releases. A saved skill is migrated to
+// its short preset name only while its description and instructions still
+// match the preset exactly, so an admin's own edits are never overwritten.
+export const LEGACY_SKILL_NAMES = Object.freeze({
+  'RE triage and evidence discipline': 'RE-Triage',
+  'Static binary analysis and decompilation': 'Static-Analysis',
+  'Dynamic analysis and emulation': 'Dynamic-Analysis',
+  'Patch diff and root-cause analysis': 'Patch-Diff',
+  'Malware triage and defensive reporting': 'Malware-Triage',
+  'Firmware and embedded analysis': 'Firmware-Analysis',
+  'Android and mobile app analysis': 'Android-Analysis',
+  'Web, JavaScript, Electron and WASM analysis': 'Web-Analysis',
+  '.NET, Java and managed runtime analysis': 'Managed-Analysis',
+  'Crypto, file formats and artifacts': 'Crypto-Formats',
+  'Network protocol and capture analysis': 'Network-Analysis',
+  'Obfuscation, unpacking and CTF analysis': 'Obfuscation-CTF',
+  'EDR/AV kernel driver vulnerability hunting': 'Kernel-EDR-Hunt',
+  'Windows kernel driver attack-surface mapping': 'Kernel-Surface',
+  'IOCTL and dispatch routine security review': 'IOCTL-Review',
+  'IRP lifecycle and double-completion review': 'IRP-Lifecycle',
+  'Kernel crash triage and exploitability assessment': 'Kernel-Crash-Triage',
+});
+
+/** Rename untouched legacy preset copies to their current short names. */
+export function migratePresetNames(skills, now) {
+  if (!Array.isArray(skills)) return { skills, changed: false };
+  let changed = false;
+  const next = skills.map((skill) => {
+    const shortName = skill && typeof skill.name === 'string' ? LEGACY_SKILL_NAMES[skill.name] : null;
+    if (!shortName) return skill;
+    const preset = SKILL_PRESETS.find((item) => item.name === shortName);
+    if (!preset
+      || skill.instructions !== preset.instructions
+      || (skill.description || '') !== preset.description) return skill;
+    changed = true;
+    return { ...skill, name: shortName, updatedAt: now };
+  });
+  return { skills: changed ? next : skills, changed };
+}
 
 /** Build ready-to-store skill objects for first-run seeding (starter presets only). */
 export function seededSkills(newId, now) {

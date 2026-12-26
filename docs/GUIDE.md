@@ -358,8 +358,9 @@ The default image also ships `binwalk`, `foremost`, `john`, `hashcat` and `qemu-
 ### Agent skills
 
 Admin → **Skills** manages reusable instruction packs for REVA's AI agents in a searchable
-table with add, edit, enable/disable and delete actions. Each skill has a
-name, optional description, instructions, an enabled switch and one or more assigned agents:
+table with add, edit, enable/disable and delete actions. Each skill has a short name
+(e.g. `Android-Analysis`), an optional description, instructions, an enabled switch and one or
+more assigned agents:
 
 - **REVA chat analyst** — the main conversational reverse-engineering agent;
 - **Inspector assistant** — Explain, Summarize, rename suggestions and feature lookup;
@@ -373,11 +374,11 @@ API keys or other secrets in them. Built-in safety, truthfulness and evidence ru
 precedence over admin skills.
 
 A first run (or an older install with no skills key yet) seeds five concise starter skills for
-the core REVA workflow: RE triage and evidence discipline, static binary analysis and
-decompilation, dynamic analysis and emulation, patch diff and root-cause analysis, and
-malware triage and defensive reporting. They are normal editable skills assigned to the chat
+the core REVA workflow: `RE-Triage`, `Static-Analysis`, `Dynamic-Analysis`, `Patch-Diff` and
+`Malware-Triage`. They are normal editable skills assigned to the chat
 analyst. Deleting them is respected across restarts; **Quick add** in the Skills tab loads any
-preset into the editor for review before saving.
+preset into the editor for review before saving. Untouched copies of the older long preset
+names are renamed to these short names on startup; admin-edited skills keep their own names.
 
 The preset catalogue is grouped by field: the five seeded starters plus opt-in presets for
 firmware and embedded, Android and mobile, web/JavaScript/Electron/WASM, .NET and Java, crypto
@@ -388,11 +389,12 @@ kernel crash triage). Only starter presets are seeded automatically. Enabled ski
 fields you actually use.
 
 Everyone using the chat sees a **skills** button beside the upload control. It opens a small
-searchable box listing only enabled skills; selecting up to 20 adds them to the next request
-and stores the choice per account and session (the button shows a count badge). Clear removes
-the selection, and the chosen skills are saved on the sent message so **Regenerate** reuses the
-same set. Selected skills are an explicit request, so REVA applies them even when they are not
-assigned to the chat agent by default.
+searchable box listing only enabled skills by their short name; hover a row with a mouse, or
+press and hold it on touch, to read its description. Selecting up to 20 adds them to the next
+request and stores the choice per account and session (the button shows a count badge). Clear
+removes the selection, and the chosen skills are saved on the sent message so **Regenerate**
+reuses the same set. Selected skills are an explicit request, so REVA applies them even when
+they are not assigned to the chat agent by default.
 
 ### Optional MCP servers
 
@@ -442,7 +444,8 @@ Quick prompts and **Run goals** preserve the question you are typing.
   model can be added, renamed, moved between providers, disabled or deleted; changes stay
   synchronized to the providers' model lists and the chat model picker;
 - admins get an **Agent skills** tab in Administration (also in the command palette): reusable
-  instruction packs can be created, edited, enabled, disabled, deleted and assigned to any
+  instruction packs use a short name (e.g. `Android-Analysis`) plus an optional description, and
+  can be created, edited, enabled, disabled, deleted and assigned to any
   combination of the REVA chat analyst, Inspector assistant and MITRE mapper agents. Enabled
   skills are added to the matching agents' prompts on their next request. A first run seeds
   five core starter skills (triage and evidence, static analysis, dynamic analysis and

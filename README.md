@@ -9,7 +9,7 @@
   A self-hosted reverse engineering workbench with an AI analyst, a per-file Docker sandbox and the REA MCP toolchain.
 </p>
 
-<p align="center"><sub><b>v1.0</b></sub></p>
+<p align="center"><sub><b>v1.1</b></sub></p>
 
 Upload a binary, firmware, package, script or archive. REVA opens it in an isolated sandbox, runs real reverse-engineering tools against it, and lets an AI model drive those tools: decompile, disassemble, map functions, find xrefs, search strings, check protections, inspect crypto, uncover vulnerabilities, and keep the evidence and findings in one workspace.
 

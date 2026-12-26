@@ -283,7 +283,9 @@ single forced/default model.
 
 The composer's skills button uses this list. Send a selection with
 `selectedSkills: ["skill-id", ...]` on an ask request. Disabled skills never
-appear here and are rejected if submitted. Full instructions stay server-side;
+appear here and are rejected if submitted. The picker shows each skill's short
+`name` (for example `Android-Analysis`) and reveals its `description` on hover
+or press-and-hold. Full instructions stay server-side;
 the model receives them only when the skill is applied.
 
 ## Admin agent skills API
@@ -299,7 +301,8 @@ These routes require an admin cookie or admin Bearer token and are audited.
 | DELETE | `/api/admin/skills/:id` | Deletes the skill → `{ skills }` |
 
 `agents` is a non-empty array chosen from `chat`, `inspector` and `mitre`. A skill's `name`
-is limited to 80 characters, `description` to 300 and `instructions` to 8000. Up to 50 skills
+is limited to 80 characters and should be short and recognizable (`Android-Analysis`,
+`Patch-Diff`), `description` to 300 and `instructions` to 8000. Up to 50 skills
 can be stored. Each preset returned by `/api/admin/skill-presets` carries `key`, `name`,
 `description`, `category`, `starter`, `agents` and `instructions`. A first run seeds only
 presets with `starter: true`; deleting every skill stores an empty array so presets are not

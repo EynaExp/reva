@@ -32,7 +32,7 @@
         </div>
         <div id="loginError" role="alert" class="hidden text-xs text-red-400 border border-red-500/20 bg-red-500/10 rounded-md px-3 py-2"></div>
         <button id="loginBtn" type="submit" class="login-submit w-full bg-zinc-100 hover:bg-white text-zinc-950 font-medium text-sm rounded-lg px-4 py-2.5 cursor-pointer">Sign in</button>
-        <p class="login-version" aria-label="REVA version">v1.0</p>
+        <p class="login-version" aria-label="REVA version">v1.1</p>
       </form>
     </div>
   </main>
@@ -89,7 +89,7 @@
           <button id="menuDeleteSessionBtn" type="button" class="menu-item mobile-session-action hidden">Delete session</button>
           <div class="border-t border-zinc-800 my-1"></div>
           <button id="menuLogoutBtn" type="button" class="menu-item text-red-400 hover:text-red-300">Logout</button>
-          <div class="menu-version" aria-label="REVA version">v1.0</div>
+          <div class="menu-version" aria-label="REVA version">v1.1</div>
         </div>
       </div>
     </div>
@@ -498,7 +498,7 @@
       </div>
       <div id="skillFormError" role="alert" class="hidden text-xs text-red-400"></div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
-        <input id="skillName" type="text" required maxlength="80" placeholder="Skill name (e.g. Firmware triage)" class="bg-zinc-950 border border-zinc-800 rounded-md px-3 py-1.5 text-xs focus:outline-none focus:border-zinc-600" />
+        <input id="skillName" type="text" required maxlength="80" placeholder="Short name (e.g. Android-Analysis)" class="bg-zinc-950 border border-zinc-800 rounded-md px-3 py-1.5 text-xs focus:outline-none focus:border-zinc-600" />
         <input id="skillDescription" type="text" maxlength="300" placeholder="Short description (optional)" class="bg-zinc-950 border border-zinc-800 rounded-md px-3 py-1.5 text-xs focus:outline-none focus:border-zinc-600" />
       </div>
       <fieldset>
@@ -745,6 +745,7 @@
   </dialog>
 
   <div id="sessionTooltip" role="tooltip" class="session-tooltip hidden"></div>
+  <div id="skillTooltip" role="tooltip" class="skill-tooltip hidden"></div>
   <div id="toast" class="hidden fixed bottom-20 right-5 z-50 text-xs text-zinc-200 bg-zinc-800 border border-zinc-700 rounded-lg px-3.5 py-2.5 shadow-lg"></div>
   <script src="/vendor/marked.js"></script>
   <script src="/vendor/purify.min.js"></script>

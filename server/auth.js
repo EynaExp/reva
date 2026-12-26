@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validatePersonalEndpoint } from './outboundSecurity.js';
-import { seededSkills } from './skillPresets.js';
+import { seededSkills, migratePresetNames } from './skillPresets.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.REVA_DATA_DIR || path.resolve(__dirname, '..', 'data');
@@ -124,6 +124,11 @@ if (settings.skills === undefined) {
 }
 if (!Array.isArray(settings.skills)) {
   settings.skills = [];
+  seededSkillsChanged = true;
+}
+const presetNameMigration = migratePresetNames(settings.skills, new Date().toISOString());
+if (presetNameMigration.changed) {
+  settings.skills = presetNameMigration.skills;
   seededSkillsChanged = true;
 }
 if (seededSkillsChanged) writeJson(SETTINGS_FILE, settings);

@@ -108,7 +108,7 @@ const els = {
   filePanelAddBtn: $('filePanelAddBtn'), filePanelFolderBtn: $('filePanelFolderBtn'), filePanelToggleBtn: $('filePanelToggleBtn'),
   chatMessages: $('chatMessages'), chatForm: $('chatForm'), chatInput: $('chatInput'), chatSendBtn: $('chatSendBtn'), chatAttachBtn: $('chatAttachBtn'), chatActionSlot: $('chatActionSlot'),
   chatSkillsBtn: $('chatSkillsBtn'), chatSkillsCount: $('chatSkillsCount'), skillsMenu: $('skillsMenu'),
-  skillsSearch: $('skillsSearch'), skillsList: $('skillsList'), skillsEmpty: $('skillsEmpty'), skillsMenuClear: $('skillsMenuClear'), skillsMenuSelectAll: $('skillsMenuSelectAll'),
+  skillsSearch: $('skillsSearch'), skillsList: $('skillsList'), skillsEmpty: $('skillsEmpty'), skillsMenuClear: $('skillsMenuClear'), skillsMenuSelectAll: $('skillsMenuSelectAll'), skillTooltip: $('skillTooltip'),
   chatModelBtn: $('chatModelBtn'), chatModelLabel: $('chatModelLabel'),
   chatIndex: $('chatIndex'), chatIndexMarkers: $('chatIndexMarkers'), chatIndexPreview: $('chatIndexPreview'), chatLibraryBtn: $('chatLibraryBtn'),
   chatLibraryModal: $('chatLibraryModal'), chatLibrarySearch: $('chatLibrarySearch'), chatLibraryResults: $('chatLibraryResults'), chatLibraryCount: $('chatLibraryCount'), chatLibraryClose: $('chatLibraryClose'),
@@ -1177,7 +1177,58 @@ function syncSkillsSelectAll(skills) {
     || skills.every((skill) => state.selectedSkills.includes(skill.id));
 }
 
+let skillTooltipAnchor = null;
+let skillPressTimer = null;
+let skillPressStart = null;
+let suppressSkillClick = false;
+
+function clearSkillPress() {
+  if (skillPressTimer !== null) clearTimeout(skillPressTimer);
+  skillPressTimer = null;
+  skillPressStart = null;
+}
+
+function hideSkillTooltip() {
+  clearSkillPress();
+  if (!els.skillTooltip) return;
+  els.skillTooltip.classList.add('hidden');
+  skillTooltipAnchor?.removeAttribute('aria-describedby');
+  skillTooltipAnchor = null;
+}
+
+function positionSkillTooltip(anchor) {
+  const tooltip = els.skillTooltip;
+  if (!tooltip || tooltip.classList.contains('hidden')) return;
+  const rect = anchor.getBoundingClientRect();
+  const tip = tooltip.getBoundingClientRect();
+  const margin = 8;
+  const gap = 8;
+  let left = rect.left + (rect.width - tip.width) / 2;
+  left = Math.max(margin, Math.min(left, window.innerWidth - tip.width - margin));
+  let top = rect.top - tip.height - gap;
+  if (top < margin) top = Math.min(rect.bottom + gap, window.innerHeight - tip.height - margin);
+  tooltip.style.left = `${Math.round(left)}px`;
+  tooltip.style.top = `${Math.round(Math.max(margin, top))}px`;
+}
+
+function showSkillTooltip(anchor) {
+  if (!anchor || !els.skillTooltip) return;
+  const skill = state.availableSkills.find((item) => item.id === anchor.dataset.skillId);
+  const description = (skill?.description || '').trim();
+  if (!description) {
+    hideSkillTooltip();
+    return;
+  }
+  if (skillTooltipAnchor && skillTooltipAnchor !== anchor) skillTooltipAnchor.removeAttribute('aria-describedby');
+  els.skillTooltip.textContent = description;
+  els.skillTooltip.classList.remove('hidden');
+  skillTooltipAnchor = anchor;
+  anchor.setAttribute('aria-describedby', 'skillTooltip');
+  positionSkillTooltip(anchor);
+}
+
 function renderSkillsList() {
+  hideSkillTooltip();
   const skills = visibleChatSkills();
   els.skillsList.innerHTML = '';
   if (!state.availableSkills.length) {
@@ -1203,10 +1254,9 @@ function renderSkillsList() {
     option.className = 'skill-option';
     option.dataset.skillId = skill.id;
     option.setAttribute('aria-pressed', String(selected));
-    option.title = skill.description || skill.name;
     option.innerHTML = `<span class="skill-option-name">${escapeHtml(skill.name)}</span>` +
       `<span class="skill-option-check" aria-hidden="true">✓</span>` +
-      (skill.description ? `<span class="skill-option-desc">${escapeHtml(skill.description)}</span>` : '');
+      (skill.description ? `<span class="sr-only">: ${escapeHtml(skill.description)}</span>` : '');
     els.skillsList.appendChild(option);
   }
   positionSkillsMenu();
@@ -1253,6 +1303,7 @@ function positionSkillsMenu() {
 
 function openSkillsMenu() {
   if (!state.session) return;
+  hideSkillTooltip();
   els.skillsMenu.classList.remove('hidden');
   els.chatSkillsBtn.setAttribute('aria-expanded', 'true');
   els.skillsSearch.value = '';
@@ -1262,6 +1313,7 @@ function openSkillsMenu() {
 }
 
 function closeSkillsMenu() {
+  hideSkillTooltip();
   els.skillsMenu.classList.add('hidden');
   els.chatSkillsBtn.setAttribute('aria-expanded', 'false');
 }
@@ -1316,9 +1368,69 @@ els.skillsMenuSelectAll.addEventListener('click', () => {
   if (capped) showToast('You can select up to 20 skills for a request.');
 });
 els.skillsList.addEventListener('click', (event) => {
+  if (suppressSkillClick) {
+    suppressSkillClick = false;
+    event.preventDefault();
+    return;
+  }
   const option = event.target.closest('.skill-option');
   if (option) toggleSelectedSkill(option.dataset.skillId);
 });
+els.skillsList.addEventListener('pointerover', (event) => {
+  if (event.pointerType === 'touch') return;
+  const option = event.target.closest('.skill-option');
+  if (option && option !== skillTooltipAnchor) showSkillTooltip(option);
+});
+els.skillsList.addEventListener('pointerout', (event) => {
+  if (event.pointerType === 'touch') return;
+  const option = event.target.closest('.skill-option');
+  if (option && !option.contains(event.relatedTarget)) hideSkillTooltip();
+});
+els.skillsList.addEventListener('pointerdown', (event) => {
+  const option = event.target.closest('.skill-option');
+  if (!option) return;
+  suppressSkillClick = false;
+  if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+  clearSkillPress();
+  skillPressStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  skillPressTimer = setTimeout(() => {
+    skillPressTimer = null;
+    if (option.isConnected && !els.skillsMenu.classList.contains('hidden')) {
+      suppressSkillClick = true;
+      showSkillTooltip(option);
+    }
+  }, 450);
+});
+els.skillsList.addEventListener('pointermove', (event) => {
+  if (!skillPressStart || event.pointerId !== skillPressStart.id) return;
+  if (Math.hypot(event.clientX - skillPressStart.x, event.clientY - skillPressStart.y) > 10) clearSkillPress();
+});
+els.skillsList.addEventListener('pointerup', (event) => {
+  if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+  clearSkillPress();
+  hideSkillTooltip();
+  setTimeout(() => { suppressSkillClick = false; }, 0);
+});
+els.skillsList.addEventListener('pointercancel', (event) => {
+  if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+  clearSkillPress();
+  hideSkillTooltip();
+  suppressSkillClick = false;
+});
+els.skillsList.addEventListener('contextmenu', (event) => {
+  const option = event.target.closest('.skill-option');
+  if (!option) return;
+  event.preventDefault();
+  showSkillTooltip(option);
+});
+els.skillsList.addEventListener('focusin', (event) => {
+  const option = event.target.closest('.skill-option');
+  if (option && option.matches(':focus-visible')) showSkillTooltip(option);
+});
+els.skillsList.addEventListener('focusout', (event) => {
+  if (event.target.closest('.skill-option')) hideSkillTooltip();
+});
+els.skillsList.addEventListener('scroll', hideSkillTooltip, { passive: true });
 els.skillsMenu.addEventListener('keydown', (event) => {
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
   const options = [...els.skillsList.querySelectorAll('.skill-option')];
@@ -1350,6 +1462,8 @@ document.addEventListener('keydown', (event) => {
 document.body.appendChild(els.skillsMenu);
 window.addEventListener('resize', positionSkillsMenu);
 window.addEventListener('scroll', positionSkillsMenu, { capture: true, passive: true });
+window.addEventListener('scroll', hideSkillTooltip, { capture: true, passive: true });
+window.addEventListener('resize', hideSkillTooltip);
 els.skillsMenu.addEventListener('animationend', (event) => {
   if (event.target === els.skillsMenu) positionSkillsMenu();
 });

@@ -1134,11 +1134,12 @@ html.light .chat-skills:hover, html.light .chat-skills[aria-expanded="true"] { b
 }
 .skills-list::-webkit-scrollbar-thumb:hover { background: #6ee7b7; background-clip: padding-box; }
 .skill-option {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   width: 100%;
+  min-height: 34px;
   padding: 7px 8px;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -1146,13 +1147,31 @@ html.light .chat-skills:hover, html.light .chat-skills[aria-expanded="true"] { b
   color: #d4d4d8;
   text-align: left;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 .skill-option:hover { background: rgba(255,255,255,.05); }
 .skill-option[aria-pressed="true"] { border-color: rgba(52, 211, 153, .3); background: rgba(52, 211, 153, .07); }
-.skill-option-name { font-size: 12px; color: #f4f4f5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.skill-option-desc { grid-column: 2 / 4; font-size: 10.5px; color: #71717a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.skill-option-check { color: #34d399; font-size: 13px; opacity: 0; }
+.skill-option-name { flex: 1; min-width: 0; font-size: 12px; color: #f4f4f5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-option-check { flex: none; color: #34d399; font-size: 13px; opacity: 0; }
 .skill-option[aria-pressed="true"] .skill-option-check { opacity: 1; }
+.skill-tooltip {
+  position: fixed;
+  z-index: 2147483001;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 8px 10px;
+  border: 1px solid #52525b;
+  border-radius: 8px;
+  background: #27272a;
+  color: #fafafa;
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+}
+html.light .skill-tooltip { border-color: #d4d4d8; background: #fff; color: #18181b; box-shadow: 0 8px 24px rgba(0, 0, 0, .12); }
 .skills-empty { padding: 10px; color: #71717a; font-size: 11px; text-align: center; }
 html.light .skills-menu { border-color: #d4d4d8; background: #fafafa; box-shadow: 0 12px 32px rgba(0,0,0,.15); }
 html.light .skills-menu-head { color: #3f3f46; }

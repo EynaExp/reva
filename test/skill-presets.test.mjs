@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SKILL_PRESETS, seededSkills } from '../server/skillPresets.js';
+import { SKILL_PRESETS, LEGACY_SKILL_NAMES, seededSkills, migratePresetNames } from '../server/skillPresets.js';
 
 const AGENTS = new Set(['chat', 'inspector', 'mitre']);
 const skillBlock = (skill) => [`### Skill: ${skill.name}`, `Purpose: ${skill.description}`, skill.instructions].join('\n');
@@ -13,7 +13,7 @@ test('skill preset catalogue is valid and only starters fit the seed budget', ()
     assert.match(preset.key, /^[a-z0-9-]+$/);
     assert.ok(!keys.has(preset.key), `duplicate key: ${preset.key}`);
     keys.add(preset.key);
-    assert.ok(preset.name && preset.name.length <= 80);
+    assert.ok(preset.name && preset.name.length <= 24 && /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+$/.test(preset.name), `preset name should be a short hyphenated label: ${preset.name}`);
     assert.ok(!names.has(preset.name), `duplicate name: ${preset.name}`);
     names.add(preset.name);
     assert.ok(preset.description && preset.description.length <= 300);
@@ -34,6 +34,32 @@ test('skill preset catalogue is valid and only starters fit the seed budget', ()
     .reduce((total, preset) => total + skillBlock(preset).length, 0);
   // Leave room under the 12,000-character prompt cap for optional field skills.
   assert.ok(chatStarterChars > 0 && chatStarterChars <= 9000, `starter skills use ${chatStarterChars} prompt characters`);
+});
+
+test('legacy preset copies are renamed to short names only when untouched', () => {
+  const now = '2027-01-02T00:00:00.000Z';
+  const preset = SKILL_PRESETS.find((item) => item.name === 'Android-Analysis');
+  const legacyName = 'Android and mobile app analysis';
+  assert.equal(LEGACY_SKILL_NAMES[legacyName], preset.name);
+  const saved = {
+    id: 'legacy',
+    name: legacyName,
+    description: preset.description,
+    instructions: preset.instructions,
+    agents: [...preset.agents],
+    enabled: true,
+    createdAt: 'old',
+    updatedAt: 'old',
+  };
+  const edited = { ...saved, id: 'edited', instructions: `${preset.instructions} Added by an admin.` };
+  const custom = { ...saved, id: 'custom', description: 'My own note', instructions: 'My own instructions' };
+  const result = migratePresetNames([saved, edited, custom], now);
+  assert.equal(result.changed, true);
+  assert.equal(result.skills[0].name, 'Android-Analysis');
+  assert.equal(result.skills[0].updatedAt, now);
+  assert.equal(result.skills[1].name, legacyName, 'admin-edited instructions keep the original name');
+  assert.equal(result.skills[2].name, legacyName, 'a repurposed name is left alone');
+  assert.equal(migratePresetNames(result.skills, now).changed, false);
 });
 
 test('seededSkills returns editable starter skills only', () => {
