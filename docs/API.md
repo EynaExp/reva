@@ -293,16 +293,19 @@ These routes require an admin cookie or admin Bearer token and are audited.
 | Method | Endpoint | Body / result |
 | --- | --- | --- |
 | GET | `/api/admin/skills` | `{ skills, agents }` with available agent targets |
-| GET | `/api/admin/skill-presets` | `{ presets }` with the curated starter reverse-engineering skills |
+| GET | `/api/admin/skill-presets` | `{ presets }` with curated REVA-native skills (`key`, `category`, `starter`, `agents`, `instructions`) |
 | POST | `/api/admin/skills` | `{ name, description?, instructions, agents, enabled? }` → 201 `{ skill }` |
 | PATCH | `/api/admin/skills/:id` | Partial update of any skill field → `{ skill }` |
 | DELETE | `/api/admin/skills/:id` | Deletes the skill → `{ skills }` |
 
 `agents` is a non-empty array chosen from `chat`, `inspector` and `mitre`. A skill's `name`
 is limited to 80 characters, `description` to 300 and `instructions` to 8000. Up to 50 skills
-can be stored. A first run seeds the skill-preset catalogue; deleting every skill stores an
-empty array so presets are not re-seeded automatically. Enabled skills are injected into the
-matching agent prompts; instructions are sent to the configured AI provider, so do not include
+can be stored. Each preset returned by `/api/admin/skill-presets` carries `key`, `name`,
+`description`, `category`, `starter`, `agents` and `instructions`. A first run seeds only
+presets with `starter: true`; deleting every skill stores an empty array so presets are not
+re-seeded automatically. Optional presets are added through `POST /api/admin/skills` or the
+Skills tab **Quick add** picker. Enabled skills are injected into the matching agent prompts;
+instructions are sent to the configured AI provider, so do not include
 secrets. Missing skills return 404; invalid fields, unknown agents or an empty agent list
 return 400.
 

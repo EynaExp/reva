@@ -372,12 +372,20 @@ configured (name 80 characters, description 300, instructions 8000); skills are 
 API keys or other secrets in them. Built-in safety, truthfulness and evidence rules still take
 precedence over admin skills.
 
-A first run (or an older install with no skills key yet) seeds five curated
-reverse-engineering starter skills covering signed EDR/AV driver hunting, Windows driver
-attack-surface mapping, IOCTL/dispatch review, IRP lifecycle and double-completion review, and
-kernel crash triage. They are normal editable skills assigned to the chat analyst (some also
-to the Inspector assistant). Deleting them is respected across restarts; **Quick add** in the
-Skills tab lets an admin restore a preset later.
+A first run (or an older install with no skills key yet) seeds five concise starter skills for
+the core REVA workflow: RE triage and evidence discipline, static binary analysis and
+decompilation, dynamic analysis and emulation, patch diff and root-cause analysis, and
+malware triage and defensive reporting. They are normal editable skills assigned to the chat
+analyst. Deleting them is respected across restarts; **Quick add** in the Skills tab loads any
+preset into the editor for review before saving.
+
+The preset catalogue is grouped by field: the five seeded starters plus opt-in presets for
+firmware and embedded, Android and mobile, web/JavaScript/Electron/WASM, .NET and Java, crypto
+and data formats, network protocols, obfuscation and CTF, and the original Windows kernel and
+driver skills (EDR/AV driver hunting, driver attack surface, IOCTL review, IRP lifecycle and
+kernel crash triage). Only starter presets are seeded automatically. Enabled skills share a
+12,000-character prompt budget per agent and skills beyond that budget are omitted, so add the
+fields you actually use.
 
 Everyone using the chat sees a **skills** button beside the upload control. It opens a small
 searchable box listing only enabled skills; selecting up to 20 adds them to the next request
@@ -437,9 +445,10 @@ Quick prompts and **Run goals** preserve the question you are typing.
   instruction packs can be created, edited, enabled, disabled, deleted and assigned to any
   combination of the REVA chat analyst, Inspector assistant and MITRE mapper agents. Enabled
   skills are added to the matching agents' prompts on their next request. A first run seeds
-  curated reverse-engineering starter skills (EDR/AV driver hunting, driver attack-surface
-  mapping, IOCTL review, IRP lifecycle review and kernel crash triage), and **Quick add**
-  presets can restore any of them after deletion;
+  five core starter skills (triage and evidence, static analysis, dynamic analysis and
+  emulation, patch diffing, and malware triage), while **Quick add** offers grouped presets
+  for firmware, Android, web/JavaScript/WASM, .NET/Java, crypto and formats, network
+  protocols, obfuscation/CTF and Windows kernel drivers;
 - the composer has a **skills** button beside upload: it opens a searchable list of the enabled
   skills and lets a user select up to 20 for the next request. The selection is saved per
   account and session, shown as a badge, applies only to chat, and is stored on the sent

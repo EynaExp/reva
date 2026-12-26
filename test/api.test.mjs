@@ -750,13 +750,20 @@ test('admin skills are validated, assigned to agents and persisted', async () =>
   assert.equal((await api('/api/admin/skill-presets', 'GET', undefined, userCookie)).status, 403);
   const presets = await api('/api/admin/skill-presets');
   assert.equal(presets.status, 200);
-  assert.ok(presets.body.presets.length >= 4, 'starter reverse-engineering presets are available');
-  assert.ok(presets.body.presets.every((preset) => preset.key && preset.name && preset.instructions && preset.agents.length));
-  assert.ok(listed.body.skills.length >= presets.body.presets.length, 'starter skills are seeded on first run');
+  assert.ok(presets.body.presets.length >= 12, 'reverse-engineering field presets are available');
+  assert.ok(presets.body.presets.every((preset) => preset.key && preset.name && preset.instructions
+    && preset.agents.length && preset.category && typeof preset.starter === 'boolean'));
+  const starterPresets = presets.body.presets.filter((preset) => preset.starter);
+  const optionalPresets = presets.body.presets.filter((preset) => !preset.starter);
+  assert.ok(starterPresets.length >= 4 && optionalPresets.length >= 8, 'the catalogue is split into starters and optional field skills');
+  for (const preset of starterPresets) {
+    assert.ok(listed.body.skills.some((item) => item.name === preset.name), `starter skill "${preset.name}" is seeded on first run`);
+  }
+  assert.ok(!optionalPresets.some((preset) => listed.body.skills.some((item) => item.name === preset.name)), 'optional presets are not seeded automatically');
 
   const options = await api('/api/skills', 'GET', undefined, userCookie);
   assert.equal(options.status, 200);
-  assert.ok(options.body.skills.length >= presets.body.presets.length);
+  assert.ok(options.body.skills.length >= starterPresets.length);
   assert.ok(options.body.skills.every((item) => item.id && item.name && !('instructions' in item)), 'user skill options omit the full instructions');
   const disabledOption = await api(url, 'POST', {
     name: 'Hidden option', instructions: 'Never show this to users.', agents: ['chat'], enabled: false,
@@ -780,12 +787,12 @@ test('admin skills are validated, assigned to agents and persisted', async () =>
   const storedSkill = stored.skills.find((item) => item.id === skill.id);
   assert.equal(storedSkill.name, 'Firmware triage');
   assert.deepEqual(storedSkill.agents, ['inspector']);
-  assert.ok(stored.skills.length >= presets.body.presets.length);
+  assert.ok(stored.skills.length >= starterPresets.length + 1);
 
   const removed = await api(`${url}/${skill.id}`, 'DELETE');
   assert.equal(removed.status, 200);
   assert.ok(!removed.body.skills.some((item) => item.id === skill.id));
-  assert.ok(removed.body.skills.length >= presets.body.presets.length - 1);
+  assert.ok(removed.body.skills.length >= starterPresets.length);
 });
 
 test('admin user policies reject incomplete forced and allowed modes', async () => {

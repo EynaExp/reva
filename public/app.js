@@ -4186,25 +4186,32 @@ async function loadSkillPresets() {
   } catch {
     skillPresets = [];
   }
-  els.skillPresets.innerHTML = '';
+  els.skillPresets.innerHTML = '<option value="">Choose a preset…</option>';
+  const groups = new Map();
   for (const preset of skillPresets) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'skill-preset chip';
-    button.dataset.key = preset.key;
-    button.title = preset.description || preset.name;
-    button.textContent = preset.name;
-    els.skillPresets.appendChild(button);
+    const label = preset.starter ? 'Starter skills (seeded)' : (preset.category || 'More fields');
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(preset);
+  }
+  for (const [label, presets] of groups) {
+    const group = document.createElement('optgroup');
+    group.label = label;
+    for (const preset of presets) {
+      const option = document.createElement('option');
+      option.value = preset.key;
+      option.textContent = preset.name;
+      option.title = preset.description || preset.name;
+      group.appendChild(option);
+    }
+    els.skillPresets.appendChild(group);
   }
 }
 
-els.skillPresets.addEventListener('click', (event) => {
-  const button = event.target.closest('.skill-preset');
-  if (!button) return;
-  const preset = skillPresets.find((item) => item.key === button.dataset.key);
+els.skillPresets.addEventListener('change', () => {
+  const preset = skillPresets.find((item) => item.key === els.skillPresets.value);
   if (!preset) return;
   if (!els.skillModal.open) els.skillModal.showModal();
-  state.editingSkillId = null;
+  resetSkillForm();
   els.skillName.value = preset.name;
   els.skillDescription.value = preset.description || '';
   els.skillInstructions.value = preset.instructions;
@@ -4214,7 +4221,8 @@ els.skillPresets.addEventListener('click', (event) => {
   if (els.skillModalTitle) els.skillModalTitle.textContent = 'Add skill';
   els.skillCancelEditBtn.classList.add('hidden');
   showSkillsError('');
-  showToast('Starter skill loaded — review it and click Add skill.');
+  showToast('Preset loaded — review it and click Add skill.');
+  els.skillPresets.value = '';
   els.skillName.focus();
 });
 

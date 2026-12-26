@@ -257,13 +257,13 @@ try {
   await evaluate(`document.getElementById('chatSkillsBtn').click()`);
   await wait(`!document.getElementById('skillsMenu').classList.contains('hidden') && document.querySelectorAll('#skillsList .skill-option').length >= 5`);
   const skillPicker = await evaluate(`(() => ({ options: [...document.querySelectorAll('#skillsList .skill-option')].map(option => option.querySelector('.skill-option-name').textContent), emptyHidden: document.getElementById('skillsEmpty').classList.contains('hidden'), expanded: document.getElementById('chatSkillsBtn').getAttribute('aria-expanded') }))()`);
-  check(skillPicker.options.includes('EDR/AV kernel driver vulnerability hunting') && skillPicker.options.includes('IRP lifecycle and double-completion review') && skillPicker.emptyHidden && skillPicker.expanded === 'true', 'The composer skills button opens a searchable list of admin-activated skills');
+  check(skillPicker.options.includes('RE triage and evidence discipline') && skillPicker.options.includes('Patch diff and root-cause analysis') && skillPicker.emptyHidden && skillPicker.expanded === 'true', 'The composer skills button opens a searchable list of admin-activated skills');
   await wait(`(() => {const menu=document.getElementById('skillsMenu');return menu.getAnimations().every(animation=>animation.playState==='finished')})()`);
   const skillMenuGeometry = await evaluate(`(()=>{const menu=document.getElementById('skillsMenu'),button=document.getElementById('chatSkillsBtn'),s=getComputedStyle(menu),b=button.getBoundingClientRect(),m=menu.getBoundingClientRect();return{animationName:s.animationName,position:s.position,zIndex:Number(s.zIndex),menuBottom:m.bottom,buttonTop:b.top,menuTop:m.top,buttonLeft:b.left,menuLeft:m.left,menuRight:m.right,innerWidth}})()`);
   check(skillMenuGeometry.animationName==='skillsMenuIn'&&skillMenuGeometry.position==='fixed'&&skillMenuGeometry.zIndex>=1000&&skillMenuGeometry.menuBottom<=skillMenuGeometry.buttonTop+1&&skillMenuGeometry.menuTop>=0&&Math.abs(skillMenuGeometry.menuLeft-skillMenuGeometry.buttonLeft)<=12&&skillMenuGeometry.menuRight<=skillMenuGeometry.innerWidth&&skillMenuGeometry.menuLeft>=0, `The skills box animates open above and to the left of the button, fixed above other UI (${JSON.stringify(skillMenuGeometry)})`);
   check(await evaluate(`(()=>{const s=getComputedStyle(document.getElementById('skillsList'));return s.overflowY==='auto'&&(s.scrollbarWidth==='thin'||s.scrollbarColor!=='auto')})()`), 'The skills list uses the app scrollbar styling');
-  await evaluate(`document.getElementById('skillsSearch').value='irp lifecycle';document.getElementById('skillsSearch').dispatchEvent(new Event('input'))`);
-  await wait(`document.querySelectorAll('#skillsList .skill-option').length === 1 && document.querySelector('#skillsList .skill-option').textContent.includes('IRP lifecycle and double-completion review')`);
+  await evaluate(`document.getElementById('skillsSearch').value='patch diff';document.getElementById('skillsSearch').dispatchEvent(new Event('input'))`);
+  await wait(`document.querySelectorAll('#skillsList .skill-option').length === 1 && document.querySelector('#skillsList .skill-option').textContent.includes('Patch diff and root-cause analysis')`);
   check(true, 'Searching the skills list narrows it to matching skills');
   await evaluate(`document.getElementById('skillsSearch').value='no such skill';document.getElementById('skillsSearch').dispatchEvent(new Event('input'))`);
   await wait(`document.querySelectorAll('#skillsList .skill-option').length === 0 && document.getElementById('skillsEmpty').textContent.includes('No skills match')`);
@@ -812,8 +812,8 @@ try {
   await evaluate(`document.querySelector('.admin-tab[data-tab="skills"]').click()`);
   await wait(`!document.getElementById('adminSkillsPanel').classList.contains('hidden') && document.querySelectorAll('#adminSkillsList tr').length >= 5`);
   check(await evaluate(`!!document.getElementById('skillSearch') && !!document.getElementById('openAddSkillBtn') && !!document.querySelector('#adminSkillsPanel table thead')`), 'Skills tab shows a searchable table with add, edit, delete and enable controls');
-  await evaluate(`document.getElementById('skillSearch').value='IRP lifecycle';document.getElementById('skillSearch').dispatchEvent(new Event('input'))`);
-  await wait(`document.querySelectorAll('#adminSkillsList tr').length === 1 && document.querySelector('#adminSkillsList tr').textContent.includes('IRP lifecycle')`);
+  await evaluate(`document.getElementById('skillSearch').value='patch diff';document.getElementById('skillSearch').dispatchEvent(new Event('input'))`);
+  await wait(`document.querySelectorAll('#adminSkillsList tr').length === 1 && document.querySelector('#adminSkillsList tr').textContent.includes('Patch diff and root-cause analysis')`);
   check(true, 'Searching the skills table filters it to matching skills');
   await evaluate(`document.getElementById('skillSearch').value='no such skill';document.getElementById('skillSearch').dispatchEvent(new Event('input'))`);
   await wait(`document.getElementById('adminSkillsEmpty').textContent.includes('No skills match')`);
@@ -822,6 +822,11 @@ try {
   await wait(`document.querySelectorAll('#adminSkillsList tr').length >= 5`);
   await evaluate(`document.getElementById('openAddSkillBtn').click()`);
   await wait(`document.getElementById('skillModal').open && document.querySelectorAll('#skillAgentChecks input').length === 3`);
+  const presetPicker = await evaluate(`(()=>{const select=document.getElementById('skillPresets');return{tag:select.tagName,groups:[...select.querySelectorAll('optgroup')].map(group=>group.label),options:select.querySelectorAll('option').length}})()`);
+  check(presetPicker.tag==='SELECT'&&presetPicker.groups.includes('Starter skills (seeded)')&&presetPicker.groups.includes('Firmware & embedded')&&presetPicker.options>=13, `Quick add groups starter and field presets in a compact picker (${JSON.stringify(presetPicker)})`);
+  await evaluate(`(() => { const select=document.getElementById('skillPresets'); select.value='firmware-embedded'; select.dispatchEvent(new Event('change')); })()`);
+  await wait(`document.getElementById('skillName').value === 'Firmware and embedded analysis' && document.getElementById('skillInstructions').value.includes('analyze_firmware')`);
+  check(await evaluate(`document.getElementById('skillPresets').value === '' && [...document.querySelectorAll('#skillAgentChecks input')].filter(input => input.checked).map(input => input.value).join(',') === 'chat'`), 'Choosing a Quick add preset fills the form, resets the picker and keeps review before saving');
   await evaluate(`(() => {
     document.getElementById('skillName').value = 'Browser firmware triage';
     document.getElementById('skillDescription').value = 'Check bootloader images first';

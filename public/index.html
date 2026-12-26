@@ -491,8 +491,10 @@
     <form id="adminSkillForm" class="w-[36rem] max-w-[95vw] max-h-[85vh] overflow-y-auto bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-3 text-zinc-100">
       <div class="flex items-center justify-between"><h3 id="skillModalTitle" class="text-sm font-medium">Add skill</h3><button id="skillModalClose" type="button" class="text-xs text-zinc-500 hover:text-zinc-200 cursor-pointer">Close</button></div>
       <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-[11px] text-zinc-500">Quick add:</span>
-        <div id="skillPresets" class="flex flex-wrap gap-1.5"></div>
+        <label for="skillPresets" class="text-[11px] text-zinc-500">Quick add:</label>
+        <select id="skillPresets" class="flex-1 min-w-[12rem] bg-zinc-950 border border-zinc-800 rounded-md px-2.5 py-1.5 text-xs focus:outline-none focus:border-zinc-600">
+          <option value="">Choose a preset…</option>
+        </select>
       </div>
       <div id="skillFormError" role="alert" class="hidden text-xs text-red-400"></div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
