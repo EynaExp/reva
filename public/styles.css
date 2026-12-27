@@ -1556,6 +1556,61 @@ html.light .model-policy-list::-webkit-scrollbar-thumb { background: #a1a1aa; ba
 html.light .model-policy-list::-webkit-scrollbar-thumb:hover { background: #059669; background-clip: padding-box; }
 html.light .model-policy-option { color: #3f3f46; }
 html.light .model-policy-option:hover { background: rgba(0, 0, 0, .05); }
+
+/* Light theme administration tabs and AI provider cards. */
+html.light .admin-tab { color: #52525b; }
+html.light .admin-tab:hover { color: #18181b; }
+html.light .admin-tab.active { background: #18181b; color: #fafafa; }
+html.light .ai-toolbar-btn { color: #3f3f46; }
+html.light .ai-toolbar-btn:hover { color: #18181b; background: rgba(0, 0, 0, .05); }
+html.light .ai-toolbar-btn--primary { color: #fafafa; background: #18181b; }
+html.light .ai-toolbar-btn--primary:hover { color: #fafafa; background: #27272a; }
+html.light .ai-provider-card { border-color: #e4e4e7; }
+html.light .ai-provider-card:hover { border-color: #d4d4d8; }
+html.light .ai-provider-card.is-active { border-color: rgba(5, 150, 105, .35); }
+html.light .ai-provider-card.is-active:hover { border-color: rgba(5, 150, 105, .55); }
+html.light .ai-provider-card.is-open { background: rgba(0, 0, 0, .015); }
+html.light .ai-provider-toggle:hover { background: rgba(0, 0, 0, .025); }
+html.light .ai-provider-card.is-open .ai-provider-toggle { border-bottom-color: #e4e4e7; }
+html.light .ai-provider-mark { border-color: #d4d4d8; background: #f4f4f5; color: #52525b; }
+html.light .ai-provider-card.is-active .ai-provider-mark { border-color: rgba(5, 150, 105, .35); background: rgba(5, 150, 105, .1); color: #065f46; }
+html.light .ai-provider-name { color: #18181b; }
+html.light .ai-provider-url { color: #52525b; }
+html.light .ai-provider-count { color: #52525b; }
+html.light .ai-provider-chevron { color: #52525b; }
+html.light .ai-provider-toggle:hover .ai-provider-chevron,
+html.light .ai-provider-card.is-open .ai-provider-chevron { color: #18181b; }
+html.light .ai-provider-actions button { color: #52525b; }
+html.light .ai-provider-actions button:hover { color: #18181b; background: rgba(0, 0, 0, .05); }
+html.light .ai-provider-actions .ai-detect { color: #065f46; }
+html.light .ai-provider-actions .ai-detect:hover { color: #064e3b; background: rgba(5, 150, 105, .08); }
+html.light .ai-provider-actions .ai-delete,
+html.light .ai-model-actions .model-delete { color: #b91c1c; }
+html.light .ai-provider-actions .ai-delete:hover,
+html.light .ai-model-actions .model-delete:hover { color: #991b1b; background: rgba(185, 28, 28, .08); }
+html.light .ai-badge { color: #3f3f46; background: #e4e4e7; }
+html.light .ai-badge--active { color: #065f46; background: rgba(5, 150, 105, .12); }
+html.light .ai-provider-message { border-color: #d4d4d8; color: #3f3f46; }
+html.light .ai-provider-message.is-success { border-color: rgba(5, 150, 105, .3); background: rgba(5, 150, 105, .08); color: #065f46; }
+html.light .ai-provider-message.is-error { border-color: rgba(185, 28, 28, .3); background: rgba(185, 28, 28, .08); color: #b91c1c; }
+html.light .ai-model-list { border-color: #e4e4e7; background: #fafafa; }
+html.light .ai-model-row { border-top-color: #e4e4e7; }
+html.light .ai-model-row:hover { background: rgba(0, 0, 0, .025); }
+html.light .ai-model-id { color: #18181b; }
+html.light .ai-model-name { color: #52525b; }
+html.light .ai-model-state { color: #a16207; }
+html.light .ai-model-actions button { color: #52525b; }
+html.light .ai-model-actions button:hover { color: #18181b; background: rgba(0, 0, 0, .05); }
+html.light .ai-provider-empty { color: #52525b; }
+html.light .ai-add-model { color: #3f3f46; border-color: #d4d4d8; }
+html.light .ai-add-model:hover { color: #18181b; border-color: #a1a1aa; background: rgba(0, 0, 0, .04); }
+html.light #adminModal .text-emerald-300,
+html.light #adminModal .text-emerald-400 { color: #065f46 !important; }
+html.light #adminModal .text-red-300,
+html.light #adminModal .text-red-400 { color: #b91c1c !important; }
+html.light #adminModal .text-amber-300,
+html.light #adminModal .text-amber-400 { color: #a16207 !important; }
+html.light #aiDetectModelsBtn { color: #065f46 !important; border-color: rgba(5, 150, 105, .4); background: rgba(5, 150, 105, .08); }
 @media (max-width: 640px) {
   .ai-provider-url { max-width: 100%; }
   .ai-provider-count { display: none; }
