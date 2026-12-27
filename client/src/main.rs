@@ -1658,7 +1658,8 @@ fn main() {
                 std::process::exit(1);
             }
         };
-        if !options.debug && !options.foreground {
+        let foreground = options.foreground || env::var("REVA_CLIENT_FOREGROUND").is_ok();
+        if !options.debug && !foreground {
             if let Err(error) = detach_terminal() {
                 eprintln!("Error: {error}");
                 std::process::exit(1);

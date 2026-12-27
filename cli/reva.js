@@ -443,7 +443,7 @@ export async function launchClient({
     stdio: foreground ? 'inherit' : 'ignore',
     detached: !foreground,
     windowsHide: !foreground,
-    env,
+    env: foreground ? { ...env, REVA_CLIENT_FOREGROUND: '1' } : env,
   });
   if (!foreground) {
     // Launch the GUI detached so the shell prompt returns and GTK/WebView
