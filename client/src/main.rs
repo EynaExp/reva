@@ -31,30 +31,45 @@ const DEFAULT_SERVER: &str = "http://127.0.0.1:3000";
 // the login panel whenever the web app falls back to the signed-out state.
 const CLIENT_STYLE_SHEET: &str = r#"#loginView { display: none !important; }
 #userMenu .reva-scale-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-#userMenu .reva-scale-item-value { opacity: .72; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+#userMenu .reva-scale-item-value { margin-left: auto; opacity: .72; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
 html.light #userMenu .reva-scale-item-value { opacity: .72; }
-.reva-scale-panel { position: fixed; z-index: 2147483000; box-sizing: border-box; width: 224px; padding: 12px; border: 1px solid #27272a; border-radius: 10px; background: #18181b; color: #e4e4e7; box-shadow: 0 14px 36px rgba(0,0,0,.5); font-size: 12px; }
-.reva-scale-panel[hidden] { display: none; }
-.reva-scale-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.reva-scale-panel-title { color: #a1a1aa; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
-.reva-scale-panel-value { color: #f4f4f5; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.reva-scale-overlay { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.55); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+.reva-scale-overlay[hidden] { display: none; }
+.reva-scale-panel { box-sizing: border-box; width: 340px; max-width: calc(100vw - 32px); padding: 20px; border: 1px solid #27272a; border-radius: 14px; background: #18181b; color: #e4e4e7; box-shadow: 0 24px 64px rgba(0,0,0,.55); }
+.reva-scale-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.reva-scale-panel-title { color: #f4f4f5; font-size: 13px; font-weight: 600; }
+.reva-scale-close { width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #a1a1aa; font-size: 16px; line-height: 1; cursor: pointer; }
+.reva-scale-close:hover { background: #27272a; color: #fafafa; }
+.reva-scale-value-row { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+.reva-scale-panel-value { color: #f4f4f5; font: 26px/1 ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.reva-scale-hint { color: #71717a; font-size: 10px; }
 .reva-scale-slider { width: 100%; margin: 0; accent-color: #34d399; cursor: pointer; }
-.reva-scale-presets { display: flex; gap: 4px; margin-top: 10px; }
-.reva-scale-preset { flex: 1; padding: 5px 0; border: 1px solid #3f3f46; border-radius: 5px; background: transparent; color: #d4d4d8; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; }
+.reva-scale-preview { display: flex; align-items: center; height: 46px; margin: 12px 0 0; padding: 0 10px; overflow: hidden; border: 1px solid #27272a; border-radius: 8px; background: #09090b; color: #d4d4d8; font-size: 12px; }
+.reva-scale-preview-text { display: inline-block; transform-origin: left center; white-space: nowrap; }
+.reva-scale-presets { display: flex; gap: 6px; margin-top: 14px; }
+.reva-scale-preset { flex: 1; padding: 6px 0; border: 1px solid #3f3f46; border-radius: 6px; background: transparent; color: #d4d4d8; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; }
 .reva-scale-preset:hover, .reva-scale-preset.is-active { border-color: #71717a; background: #27272a; color: #fff; }
-.reva-scale-input-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-.reva-scale-number { width: 100%; min-width: 0; box-sizing: border-box; padding: 5px 7px; border: 1px solid #27272a; border-radius: 5px; background: #09090b; color: #e4e4e7; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.reva-scale-input-row { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.reva-scale-number { width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 8px; border: 1px solid #27272a; border-radius: 6px; background: #09090b; color: #e4e4e7; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .reva-scale-number:focus { outline: none; border-color: #52525b; }
-.reva-scale-reset { flex: none; border: 0; background: transparent; color: #71717a; font-size: 10px; cursor: pointer; }
-.reva-scale-reset:hover { color: #e4e4e7; }
-html.light .reva-scale-panel { background: #ffffff; border-color: #e4e4e7; color: #18181b; box-shadow: 0 14px 36px rgba(24,24,27,.18); }
-html.light .reva-scale-panel-title { color: #71717a; }
+.reva-scale-reset { flex: none; padding: 6px 10px; border: 1px solid #3f3f46; border-radius: 6px; background: transparent; color: #d4d4d8; font-size: 11px; cursor: pointer; }
+.reva-scale-reset:hover { border-color: #71717a; color: #fafafa; }
+.reva-scale-done { width: 100%; margin-top: 14px; padding: 8px; border: 0; border-radius: 8px; background: #e4e4e7; color: #09090b; font-size: 12px; font-weight: 600; cursor: pointer; }
+.reva-scale-done:hover { background: #fff; }
+html.light .reva-scale-overlay { background: rgba(24,24,27,.32); }
+html.light .reva-scale-panel { background: #ffffff; border-color: #e4e4e7; color: #18181b; box-shadow: 0 24px 64px rgba(24,24,27,.22); }
+html.light .reva-scale-panel-title { color: #18181b; }
+html.light .reva-scale-close { color: #71717a; }
+html.light .reva-scale-close:hover { background: #e4e4e7; color: #09090b; }
 html.light .reva-scale-panel-value { color: #18181b; }
+html.light .reva-scale-hint { color: #71717a; }
+html.light .reva-scale-preview { background: #fafafa; border-color: #e4e4e7; color: #3f3f46; }
 html.light .reva-scale-preset { border-color: #d4d4d8; color: #52525b; }
 html.light .reva-scale-preset:hover, html.light .reva-scale-preset.is-active { border-color: #71717a; background: #e4e4e7; color: #09090b; }
 html.light .reva-scale-number { background: #fff; border-color: #d4d4d8; color: #18181b; }
-html.light .reva-scale-reset { color: #71717a; }
-html.light .reva-scale-reset:hover { color: #18181b; }
+html.light .reva-scale-reset { border-color: #d4d4d8; color: #3f3f46; }
+html.light .reva-scale-reset:hover { border-color: #71717a; color: #18181b; }
+html.light .reva-scale-done { background: #18181b; color: #fff; }
 "#;
 
 const LOGIN_WATCH_SCRIPT: &str = r#"(function(){
@@ -110,52 +125,64 @@ const CLIENT_SCALE_SCRIPT: &str = r#"(function(){
       setTimeout(function(){ if (document.title.indexOf('REVA_ZOOM:') === 0) document.title = previous; }, 0);
     } catch (error) {}
   };
-  var panel, item, itemValue, panelValue, slider, number, presets = [];
-  var refresh = function(){
+  var overlay, item, itemValue, panelValue, slider, number, previewText, presets = [];
+  var syncInputs = function(){
     if (itemValue) itemValue.textContent = percent();
     if (panelValue) panelValue.textContent = percent();
     if (slider && Number(slider.value) !== current) slider.value = String(current);
     if (number && Number(number.value) !== current) number.value = String(current);
+    if (previewText) previewText.style.transform = 'scale(' + (current / 100) + ')';
     presets.forEach(function(button){ button.classList.toggle('is-active', Number(button.dataset.scale) === current); });
   };
-  var preview = function(value){ current = clamp(value); send(); refresh(); };
+  var preview = function(value){ current = clamp(value); syncInputs(); };
   var commit = function(value){
     saved = clamp(value); current = saved;
     try { window.localStorage.setItem(KEY, String(saved)); } catch (error) {}
-    send(); refresh();
+    send(); syncInputs();
   };
+  var closePanel = function(){ if (overlay) overlay.hidden = true; if (item) item.setAttribute('aria-expanded', 'false'); };
   var openPanel = function(){
-    if (!panel) return;
-    var rect = item ? item.getBoundingClientRect() : { left: 8, right: 8, top: 8, bottom: 8 };
-    var width = panel.offsetWidth || 224;
-    var height = panel.offsetHeight || 150;
-    var left = rect.left - width - 10;
-    if (left < 8) left = Math.min(Math.max(8, rect.right - width), window.innerWidth - width - 8);
-    var top = rect.top - 6;
-    if (top + height > window.innerHeight - 8) top = Math.max(8, window.innerHeight - height - 8);
-    panel.style.left = Math.max(8, left) + 'px';
-    panel.style.top = Math.max(8, top) + 'px';
-    panel.hidden = false;
-    refresh();
+    if (!overlay) return;
+    preview(saved);
+    overlay.hidden = false;
+    if (item) item.setAttribute('aria-expanded', 'true');
+    if (slider) slider.focus();
   };
-  var closePanel = function(){ if (panel) panel.hidden = true; };
   var buildPanel = function(){
-    if (panel) return;
-    panel = document.createElement('div');
+    if (overlay) return;
+    overlay = document.createElement('div');
+    overlay.className = 'reva-scale-overlay';
+    overlay.hidden = true;
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', 'Interface scale');
+    overlay.addEventListener('click', function(event){ if (event.target === overlay) closePanel(); });
+    var panel = document.createElement('div');
     panel.className = 'reva-scale-panel';
-    panel.hidden = true;
-    panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', 'Scale');
     var head = document.createElement('div');
     head.className = 'reva-scale-panel-head';
     var title = document.createElement('span');
     title.className = 'reva-scale-panel-title';
-    title.textContent = 'Scale';
+    title.textContent = 'Interface scale';
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'reva-scale-close';
+    close.title = 'Close';
+    close.setAttribute('aria-label', 'Close scale panel');
+    close.textContent = '×';
+    close.addEventListener('click', closePanel);
+    head.appendChild(title);
+    head.appendChild(close);
+    var valueRow = document.createElement('div');
+    valueRow.className = 'reva-scale-value-row';
     panelValue = document.createElement('span');
     panelValue.className = 'reva-scale-panel-value';
     panelValue.textContent = percent();
-    head.appendChild(title);
-    head.appendChild(panelValue);
+    var hint = document.createElement('span');
+    hint.className = 'reva-scale-hint';
+    hint.textContent = 'Ctrl + / Ctrl - / Ctrl 0';
+    valueRow.appendChild(panelValue);
+    valueRow.appendChild(hint);
     slider = document.createElement('input');
     slider.type = 'range';
     slider.className = 'reva-scale-slider';
@@ -166,6 +193,12 @@ const CLIENT_SCALE_SCRIPT: &str = r#"(function(){
     slider.setAttribute('aria-label', 'Scale percentage');
     slider.addEventListener('input', function(){ preview(slider.value); });
     slider.addEventListener('change', function(){ commit(slider.value); });
+    var previewBox = document.createElement('div');
+    previewBox.className = 'reva-scale-preview';
+    previewText = document.createElement('span');
+    previewText.className = 'reva-scale-preview-text';
+    previewText.textContent = 'REVA · Reverse Anything · 0x401010';
+    previewBox.appendChild(previewText);
     var presetRow = document.createElement('div');
     presetRow.className = 'reva-scale-presets';
     PRESETS.forEach(function(value){
@@ -190,7 +223,9 @@ const CLIENT_SCALE_SCRIPT: &str = r#"(function(){
     number.step = String(STEP);
     number.value = String(current);
     number.setAttribute('aria-label', 'Scale percentage');
+    number.addEventListener('input', function(){ preview(number.value); });
     number.addEventListener('change', function(){ commit(number.value); });
+    number.addEventListener('keydown', function(event){ if (event.key === 'Enter') commit(number.value); });
     var reset = document.createElement('button');
     reset.type = 'button';
     reset.className = 'reva-scale-reset';
@@ -198,11 +233,20 @@ const CLIENT_SCALE_SCRIPT: &str = r#"(function(){
     reset.addEventListener('click', function(){ commit(100); });
     inputRow.appendChild(number);
     inputRow.appendChild(reset);
+    var done = document.createElement('button');
+    done.type = 'button';
+    done.className = 'reva-scale-done';
+    done.textContent = 'Done';
+    done.addEventListener('click', closePanel);
     panel.appendChild(head);
+    panel.appendChild(valueRow);
     panel.appendChild(slider);
+    panel.appendChild(previewBox);
     panel.appendChild(presetRow);
     panel.appendChild(inputRow);
-    document.body.appendChild(panel);
+    panel.appendChild(done);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
   };
   var install = function(){
     var menu = document.getElementById('userMenu');
@@ -224,22 +268,21 @@ const CLIENT_SCALE_SCRIPT: &str = r#"(function(){
     item.addEventListener('click', function(event){
       event.preventDefault();
       event.stopPropagation();
-      var open = panel && !panel.hidden;
-      if (open) { closePanel(); item.setAttribute('aria-expanded', 'false'); return; }
+      var open = overlay && !overlay.hidden;
+      if (open) { closePanel(); return; }
       menu.classList.add('hidden');
       var menuBtn = document.getElementById('userMenuBtn');
       if (menuBtn) menuBtn.setAttribute('aria-expanded', 'false');
       openPanel();
-      item.setAttribute('aria-expanded', 'true');
     });
     var logout = document.getElementById('menuLogoutBtn');
     var separator = logout ? logout.previousElementSibling : null;
     if (separator && separator.classList && separator.classList.contains('border-t')) menu.insertBefore(item, separator);
     else menu.appendChild(item);
-    refresh();
+    syncInputs();
   };
   document.addEventListener('keydown', function(event){
-    if (event.key === 'Escape') { closePanel(); if (item) item.setAttribute('aria-expanded', 'false'); return; }
+    if (event.key === 'Escape') { closePanel(); return; }
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     var code = event.code || '';
     var key = event.key || '';
@@ -247,8 +290,7 @@ const CLIENT_SCALE_SCRIPT: &str = r#"(function(){
     else if (code === 'NumpadSubtract' || key === '-' || key === '_') { event.preventDefault(); event.stopPropagation(); commit((saved || 100) - 10); }
     else if (code === 'Numpad0' || key === '0') { event.preventDefault(); event.stopPropagation(); commit(100); }
   }, true);
-  document.addEventListener('click', function(event){ if (!panel || panel.hidden) return; if (panel.contains(event.target) || (item && item.contains(event.target))) return; closePanel(); if (item) item.setAttribute('aria-expanded', 'false'); }, true);
-  window.addEventListener('resize', function(){ if (panel && !panel.hidden) openPanel(); });
+  window.addEventListener('resize', function(){ if (overlay && !overlay.hidden) syncInputs(); });
   var observer = new MutationObserver(function(){ install(); });
   if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true });
   install();

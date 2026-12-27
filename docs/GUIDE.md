@@ -185,9 +185,10 @@ shows the normal login and captcha unchanged. On Linux `reva client` (and a dire
 `reva-client`) detaches from the terminal so the shell prompt returns and GTK/GDK
 warnings stay out of the console; pass `--foreground` or `--debug` to keep it
 attached for development. Inside the client the user menu has a **Scale** item
-that opens a small panel with a slider, presets and an exact percentage box
-(and `Ctrl` `+`, `Ctrl` `-`, `Ctrl` `0`) to change the whole interface between
-50% and 200%; the chosen scale is remembered per client.
+that opens a centered panel with a slider, presets, a sample preview and an
+exact percentage box (and `Ctrl` `+`, `Ctrl` `-`, `Ctrl` `0`) to change the whole
+interface between 50% and 200%; the chosen scale is remembered per client.
+Dragging the slider previews smoothly and applies the zoom when released.
 
 Tick **Save login on this computer** to store the login in
 `$XDG_CONFIG_HOME/reva-client/config.json` (normally `~/.config/reva-client/config.json`)

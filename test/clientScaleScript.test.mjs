@@ -90,6 +90,7 @@ function createElement(tagName = 'div') {
     setAttribute(name, value) {
       this.attributes[name] = value;
     },
+    focus() {},
     getBoundingClientRect() {
       return { left: 120, right: 180, top: 40, bottom: 60 };
     },
@@ -112,11 +113,13 @@ function createElement(tagName = 'div') {
   return element;
 }
 
-function fire(element, type) {
-  for (const handler of element.listeners[type] || []) handler({ target: element, preventDefault() {}, stopPropagation() {} });
+function fire(element, type, extra = {}) {
+  for (const handler of element.listeners[type] || []) {
+    handler({ target: element, preventDefault() {}, stopPropagation() {}, ...extra });
+  }
 }
 
-test('the client scale item opens a panel with slider, presets, input and shortcuts', () => {
+test('the client scale item opens a centered panel with a smooth preview and commit', () => {
   const userMenu = createElement();
   userMenu.className = 'hidden absolute';
   const separator = createElement();
@@ -150,7 +153,6 @@ test('the client scale item opens a panel with slider, presets, input and shortc
   };
   const sent = [];
   const store = new Map();
-  const windowListeners = {};
   const sandbox = {
     window: null,
     document,
@@ -173,28 +175,31 @@ test('the client scale item opens a panel with slider, presets, input and shortc
     chrome: { webview: { postMessage: (message) => sent.push(JSON.parse(message)) } },
     innerWidth: 1440,
     innerHeight: 900,
-    addEventListener(type, handler) { (windowListeners[type] ||= []).push(handler); },
+    addEventListener() {},
   };
 
   vm.runInNewContext(scaleScriptSource(), sandbox);
 
   const item = document.getElementById('revaScaleItem');
-  assert.ok(item, 'a single Scale menu item is added');
+  assert.ok(item, 'a Scale menu item is added');
+  assert.ok(item.className.split(/\s+/).includes('menu-item'), 'the item uses the shared menu-item styling');
   assert.equal(item.querySelector('.reva-scale-item-value').textContent, '100%');
   assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1 });
 
   fire(item, 'click');
-  const panel = document.body.querySelector('.reva-scale-panel');
-  assert.ok(panel, 'clicking Scale adds the panel');
-  assert.equal(panel.hidden, false);
-  assert.equal(panel.querySelector('.reva-scale-panel-value').textContent, '100%');
+  const overlay = document.body.querySelector('.reva-scale-overlay');
+  const panel = overlay.querySelector('.reva-scale-panel');
+  assert.ok(overlay && panel, 'clicking Scale adds a centered overlay and panel');
+  assert.equal(overlay.hidden, false);
 
   const slider = panel.querySelector('.reva-scale-slider');
+  const before = sent.length;
   slider.value = '125';
   fire(slider, 'input');
   assert.equal(panel.querySelector('.reva-scale-panel-value').textContent, '125%');
-  assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1.25 });
+  assert.equal(sent.length, before, 'dragging previews without reflowing the page');
   fire(slider, 'change');
+  assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1.25 });
   assert.equal(store.get('reva_client_scale'), '125');
 
   const preset = panel.querySelectorAll('.reva-scale-preset').find((button) => button.dataset.scale === '75');
@@ -207,13 +212,16 @@ test('the client scale item opens a panel with slider, presets, input and shortc
 
   const number = panel.querySelector('.reva-scale-number');
   number.value = '140';
+  const previewCount = sent.length;
+  fire(number, 'input');
+  assert.equal(sent.length, previewCount);
   fire(number, 'change');
-  assert.equal(panel.querySelector('.reva-scale-panel-value').textContent, '140%');
+  assert.equal(store.get('reva_client_scale'), '140');
   assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1.4 });
 
   fire(panel.querySelector('.reva-scale-reset'), 'click');
-  assert.equal(panel.querySelector('.reva-scale-panel-value').textContent, '100%');
   assert.equal(store.get('reva_client_scale'), '100');
+  assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1 });
 
   const keydown = document.listeners.keydown[0];
   const event = (key, code) => ({
@@ -228,12 +236,12 @@ test('the client scale item opens a panel with slider, presets, input and shortc
   const up = event('+', 'Equal');
   keydown(up);
   assert.ok(up.prevented, 'Ctrl++ is handled by the client');
-  assert.equal(panel.querySelector('.reva-scale-panel-value').textContent, '110%');
+  assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1.1 });
   keydown(event('-', 'Minus'));
-  assert.equal(panel.querySelector('.reva-scale-panel-value').textContent, '100%');
+  assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1 });
   keydown(event('0', 'Digit0'));
-  assert.equal(panel.querySelector('.reva-scale-panel-value').textContent, '100%');
+  assert.equal(store.get('reva_client_scale'), '100');
 
-  for (const handler of document.listeners.click || []) handler({ target: document.body });
-  assert.equal(panel.hidden, true, 'an outside click closes the scale panel');
+  fire(overlay, 'click', { target: overlay });
+  assert.equal(overlay.hidden, true, 'the backdrop closes the scale panel');
 });
