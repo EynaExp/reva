@@ -1,17 +1,27 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+#[cfg(not(windows))]
 mod ffi;
+#[cfg(windows)]
+mod windows_client;
 
 use std::env;
+#[cfg(not(windows))]
 use std::ffi::{CStr, CString};
 use std::fs;
 use std::io::Write;
+#[cfg(not(windows))]
 use std::os::raw::{c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
 use std::process::Command;
+#[cfg(not(windows))]
 use std::ptr;
 use std::time::Duration;
 
 use serde_json::Value;
 
+#[cfg(not(windows))]
 use ffi::Api;
 
 const DEFAULT_SERVER: &str = "http://127.0.0.1:3000";
@@ -34,10 +44,16 @@ const LOGIN_WATCH_SCRIPT: &str = r#"(function(){
     marked = true;
     document.title = 'REVA_SIGN_IN_REQUIRED';
   };
-  if (document.documentElement) {
-    new MutationObserver(check).observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['class'] });
-  }
-  check();
+  var observe = function(){
+    if (marked) return;
+    if (document.documentElement) {
+      new MutationObserver(check).observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['class'] });
+      check();
+    } else {
+      document.addEventListener('DOMContentLoaded', observe, { once: true });
+    }
+  };
+  observe();
 })();"#;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -59,7 +75,7 @@ fn usage(version: &str) -> String {
          Options:\n\
          \x20 --server <url>   Start with this server address\n\
          \x20 --config <file>  Import login config (server, username, password)\n\
-         \x20 --debug          Enable WebKit developer extras\n\
+         \x20 --debug          Enable webview developer tools\n\
          \x20 --help           Show this help\n\
          \x20 --version        Show the version\n\
          \n\
@@ -231,12 +247,32 @@ fn normalize_server_url(input: &str) -> Result<String, String> {
     Ok(format!("{scheme}://{rest}"))
 }
 
+#[cfg(not(windows))]
 fn config_path_from(xdg_config_home: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
     if let Some(dir) = xdg_config_home.filter(|value| !value.trim().is_empty()) {
         return Some(PathBuf::from(dir).join("reva-client").join("config.json"));
     }
     home.filter(|value| !value.trim().is_empty())
         .map(|dir| PathBuf::from(dir).join(".config").join("reva-client").join("config.json"))
+}
+
+#[cfg(any(windows, test))]
+fn windows_config_path_from(appdata: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
+    if let Some(dir) = appdata.filter(|value| !value.trim().is_empty()) {
+        return Some(PathBuf::from(dir).join("reva-client").join("config.json"));
+    }
+    home.filter(|value| !value.trim().is_empty()).map(|dir| {
+        PathBuf::from(dir)
+            .join("AppData")
+            .join("Roaming")
+            .join("reva-client")
+            .join("config.json")
+    })
+}
+
+#[cfg(windows)]
+fn config_path_from(appdata: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
+    windows_config_path_from(appdata, home)
 }
 
 fn config_file_path() -> Option<PathBuf> {
@@ -246,9 +282,18 @@ fn config_file_path() -> Option<PathBuf> {
             return Some(PathBuf::from(trimmed));
         }
     }
-    let xdg = env::var("XDG_CONFIG_HOME").ok();
-    let home = env::var("HOME").ok();
-    config_path_from(xdg.as_deref(), home.as_deref())
+    #[cfg(windows)]
+    {
+        let appdata = env::var("APPDATA").ok();
+        let home = env::var("USERPROFILE").ok();
+        config_path_from(appdata.as_deref(), home.as_deref())
+    }
+    #[cfg(not(windows))]
+    {
+        let xdg = env::var("XDG_CONFIG_HOME").ok();
+        let home = env::var("HOME").ok();
+        config_path_from(xdg.as_deref(), home.as_deref())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -448,6 +493,7 @@ fn cookie_domain(base: &str) -> String {
         .unwrap_or_else(|| authority.to_string())
 }
 
+#[cfg(not(windows))]
 fn file_dialog_folder(state: &AppState) -> Option<PathBuf> {
     if let Some(path) = &state.config_path {
         if let Some(parent) = path.parent() {
@@ -462,6 +508,7 @@ fn file_dialog_folder(state: &AppState) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+#[cfg(not(windows))]
 fn find_icon_path() -> Option<PathBuf> {
     if let Ok(custom) = env::var("REVA_CLIENT_ICON") {
         let trimmed = custom.trim();
@@ -504,6 +551,7 @@ fn find_icon_path() -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_file())
 }
 
+#[cfg(not(windows))]
 fn downloads_dir() -> Option<PathBuf> {
     if let Ok(custom) = env::var("XDG_DOWNLOAD_DIR") {
         if !custom.trim().is_empty() {
@@ -514,6 +562,28 @@ fn downloads_dir() -> Option<PathBuf> {
         .ok()
         .filter(|value| !value.trim().is_empty())
         .map(|home| PathBuf::from(home).join("Downloads"))
+}
+
+#[cfg(windows)]
+fn downloads_dir() -> Option<PathBuf> {
+    if let Ok(custom) = env::var("REVA_CLIENT_DOWNLOADS_DIR") {
+        if !custom.trim().is_empty() {
+            return Some(PathBuf::from(custom));
+        }
+    }
+    if let Ok(profile) = env::var("USERPROFILE") {
+        if !profile.trim().is_empty() {
+            return Some(PathBuf::from(profile).join("Downloads"));
+        }
+    }
+    let drive = env::var("HOMEDRIVE").ok()?;
+    let path = env::var("HOMEPATH").ok()?;
+    let home = format!("{drive}{path}");
+    if home.trim().is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(home).join("Downloads"))
+    }
 }
 
 fn sanitize_download_name(suggested: &str) -> String {
@@ -558,11 +628,13 @@ fn download_path_in(dir: &Path, suggested: &str) -> PathBuf {
     dir.join(format!("reva-download-{}", std::process::id()))
 }
 
+#[cfg(not(windows))]
 fn cstr(value: &str) -> CString {
     CString::new(value.replace('\0', " "))
         .unwrap_or_else(|_| CString::new("").expect("empty C string cannot fail"))
 }
 
+#[cfg(not(windows))]
 struct AppState {
     api: Api,
     window: *mut c_void,
@@ -629,15 +701,18 @@ fn build_startup(
     startup
 }
 
+#[cfg(not(windows))]
 struct CookieLoadData {
     state: *mut AppState,
     base: String,
 }
 
+#[cfg(not(windows))]
 fn callback_ptr(function: *const ()) -> *const c_void {
     function as *const c_void
 }
 
+#[cfg(not(windows))]
 unsafe fn connect_signal(
     api: &Api,
     instance: *mut c_void,
@@ -655,11 +730,13 @@ unsafe fn connect_signal(
     );
 }
 
+#[cfg(not(windows))]
 unsafe fn set_error(state: &AppState, message: &str) {
     let text = cstr(message);
     (state.api.gtk_label_set_text)(state.error_label, text.as_ptr());
 }
 
+#[cfg(not(windows))]
 unsafe fn entry_text(state: &AppState, entry: *mut c_void) -> String {
     let pointer = (state.api.gtk_entry_get_text)(entry);
     if pointer.is_null() {
@@ -669,6 +746,7 @@ unsafe fn entry_text(state: &AppState, entry: *mut c_void) -> String {
     }
 }
 
+#[cfg(not(windows))]
 unsafe fn ensure_webview(state_ptr: *mut AppState) -> *mut c_void {
     let state = &mut *state_ptr;
     if !state.webview.is_null() {
@@ -747,6 +825,7 @@ unsafe fn ensure_webview(state_ptr: *mut AppState) -> *mut c_void {
     webview
 }
 
+#[cfg(not(windows))]
 unsafe fn show_connect_error(state_ptr: *mut AppState, message: &str) {
     let state = &mut *state_ptr;
     state.app_visible = false;
@@ -772,6 +851,7 @@ unsafe fn show_connect_error(state_ptr: *mut AppState, message: &str) {
     }
 }
 
+#[cfg(not(windows))]
 unsafe fn fill_login_fields(state_ptr: *mut AppState, config: &LoginConfig, remember: Option<bool>) {
     let state = &*state_ptr;
     let server = cstr(&config.server);
@@ -785,6 +865,7 @@ unsafe fn fill_login_fields(state_ptr: *mut AppState, config: &LoginConfig, reme
     }
 }
 
+#[cfg(not(windows))]
 unsafe fn load_authenticated_app(state_ptr: *mut AppState, base: &str, token: &str) {
     let state = &mut *state_ptr;
     state.current_url = base.to_string();
@@ -828,6 +909,7 @@ unsafe fn load_authenticated_app(state_ptr: *mut AppState, base: &str, token: &s
     );
 }
 
+#[cfg(not(windows))]
 extern "C" fn on_cookie_added(
     cookie_manager: *mut c_void,
     result: *mut c_void,
@@ -859,6 +941,7 @@ extern "C" fn on_cookie_added(
     }
 }
 
+#[cfg(not(windows))]
 unsafe fn perform_login(state_ptr: *mut AppState) {
     let (raw_server, username, password, remember) = {
         let state = &*state_ptr;
@@ -933,6 +1016,7 @@ unsafe fn perform_login(state_ptr: *mut AppState) {
     }
 }
 
+#[cfg(not(windows))]
 extern "C" fn on_destroy(_widget: *mut c_void, data: *mut c_void) {
     unsafe {
         let state = &*(data as *mut AppState);
@@ -940,14 +1024,17 @@ extern "C" fn on_destroy(_widget: *mut c_void, data: *mut c_void) {
     }
 }
 
+#[cfg(not(windows))]
 extern "C" fn on_sign_in_clicked(_button: *mut c_void, data: *mut c_void) {
     unsafe { perform_login(data as *mut AppState) };
 }
 
+#[cfg(not(windows))]
 extern "C" fn on_entry_activate(_entry: *mut c_void, data: *mut c_void) {
     unsafe { perform_login(data as *mut AppState) };
 }
 
+#[cfg(not(windows))]
 unsafe fn choose_path(
     state_ptr: *mut AppState,
     title: &str,
@@ -995,6 +1082,7 @@ unsafe fn choose_path(
     chosen
 }
 
+#[cfg(not(windows))]
 extern "C" fn on_import_clicked(_button: *mut c_void, data: *mut c_void) {
     unsafe {
         let state_ptr = data as *mut AppState;
@@ -1019,6 +1107,7 @@ extern "C" fn on_import_clicked(_button: *mut c_void, data: *mut c_void) {
     }
 }
 
+#[cfg(not(windows))]
 extern "C" fn on_export_clicked(_button: *mut c_void, data: *mut c_void) {
     unsafe {
         let state_ptr = data as *mut AppState;
@@ -1071,6 +1160,7 @@ extern "C" fn on_export_clicked(_button: *mut c_void, data: *mut c_void) {
     }
 }
 
+#[cfg(not(windows))]
 extern "C" fn on_load_changed(webview: *mut c_void, load_event: c_int, data: *mut c_void) {
     if load_event != 3 {
         return;
@@ -1088,6 +1178,7 @@ extern "C" fn on_load_changed(webview: *mut c_void, load_event: c_int, data: *mu
     }
 }
 
+#[cfg(not(windows))]
 extern "C" fn on_title_changed(
     webview: *mut c_void,
     _parameter: *mut c_void,
@@ -1120,6 +1211,7 @@ extern "C" fn on_title_changed(
     }
 }
 
+#[cfg(not(windows))]
 extern "C" fn on_load_failed(
     _webview: *mut c_void,
     _load_event: c_int,
@@ -1146,6 +1238,7 @@ extern "C" fn on_load_failed(
     1
 }
 
+#[cfg(not(windows))]
 extern "C" fn on_create(
     _webview: *mut c_void,
     navigation_action: *mut c_void,
@@ -1187,6 +1280,7 @@ extern "C" fn on_create(
     ptr::null_mut()
 }
 
+#[cfg(not(windows))]
 extern "C" fn on_download_started(
     _context: *mut c_void,
     download: *mut c_void,
@@ -1204,6 +1298,7 @@ extern "C" fn on_download_started(
     }
 }
 
+#[cfg(not(windows))]
 extern "C" fn on_decide_destination(
     download: *mut c_void,
     suggested_filename: *const c_char,
@@ -1231,6 +1326,7 @@ extern "C" fn on_decide_destination(
     }
 }
 
+#[cfg(not(windows))]
 fn run_gui(
     api: Api,
     startup: Startup,
@@ -1511,16 +1607,27 @@ fn main() {
     };
     let startup = build_startup(saved, legacy_server, imported, cli_server);
 
-    let api = match Api::load() {
-        Ok(api) => api,
-        Err(error) => {
+    #[cfg(windows)]
+    {
+        if let Err(error) = windows_client::run(startup, options.debug, config_path) {
+            eprintln!("Error: {error}");
+            windows_client::show_fatal_error(&error);
+            std::process::exit(1);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let api = match Api::load() {
+            Ok(api) => api,
+            Err(error) => {
+                eprintln!("Error: {error}");
+                std::process::exit(1);
+            }
+        };
+        if let Err(error) = run_gui(api, startup, options.debug, config_path) {
             eprintln!("Error: {error}");
             std::process::exit(1);
         }
-    };
-    if let Err(error) = run_gui(api, startup, options.debug, config_path) {
-        eprintln!("Error: {error}");
-        std::process::exit(1);
     }
 }
 
@@ -1612,6 +1719,7 @@ mod tests {
         assert!(parse_cli(&["--config".to_string()]).is_err());
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn resolves_config_paths() {
         assert_eq!(
@@ -1623,6 +1731,32 @@ mod tests {
             Some(PathBuf::from("/home/a/.config/reva-client/config.json"))
         );
         assert_eq!(config_path_from(None, None), None);
+    }
+
+    #[test]
+    fn resolves_windows_config_paths() {
+        assert_eq!(
+            windows_config_path_from(
+                Some("/appdata/roaming"),
+                Some("/users/alice")
+            ),
+            Some(
+                PathBuf::from("/appdata/roaming")
+                    .join("reva-client")
+                    .join("config.json")
+            )
+        );
+        assert_eq!(
+            windows_config_path_from(Some("  "), Some("/users/alice")),
+            Some(
+                PathBuf::from("/users/alice")
+                    .join("AppData")
+                    .join("Roaming")
+                    .join("reva-client")
+                    .join("config.json")
+            )
+        );
+        assert_eq!(windows_config_path_from(None, None), None);
     }
 
     #[test]

@@ -148,20 +148,27 @@ a warning. Team data defaults to `<app>/data` when writable (checkout, Docker an
 tarball installs) and to `$XDG_DATA_HOME/reva` / `~/.local/share/reva` when the app
 prefix is read-only (system `.deb` installs).
 
-`node bin/reva.js client` launches a small GTK 3 window using the system
-WebKit2GTK 4.0/4.1 runtime. Its native first screen asks for the server address,
-username and password and signs in directly, then shows the server's exact REVA web
-interface (workspace, Inspector and admin panel) without displaying the browser login
-or captcha. The web mode still shows the normal login and captcha unchanged.
+`node bin/reva.js client` launches a thin native window that connects to the same
+team server and displays its exact REVA web interface (workspace, Inspector and
+admin panel). On Linux it is a small GTK 3 window using the system WebKit2GTK
+4.0/4.1 runtime; on Windows it uses Microsoft Edge WebView2. Its native first screen
+asks for the server address, username and password and signs in directly, then shows
+the workspace without displaying the browser login or captcha. The web mode still
+shows the normal login and captcha unchanged.
 
 Tick **Save login on this computer** to store the login in
 `$XDG_CONFIG_HOME/reva-client/config.json` (normally `~/.config/reva-client/config.json`)
-with owner-only permissions. The file contains `server`, `username`, and optionally
-`password`; the client signs in automatically when a saved password is present. Use
-**Import config...** / **Export config...** in the client to move this JSON file from
-any folder, or pass `reva client --config <file>` / `--server http://host:3000`.
-Set `REVA_CLIENT_CONFIG` to override the config path. Login sessions otherwise live
-in WebKit's cookie store. Downloads from the web UI are saved to `~/Downloads`.
+on Linux, or `%APPDATA%\reva-client\config.json` (fallback
+`%USERPROFILE%\AppData\Roaming\reva-client\config.json`) on Windows. On Linux the
+file is written with owner-only permissions. The file contains `server`, `username`,
+and optionally `password`; the client signs in automatically when a saved password is
+present. Use **Import config...** / **Export config...** in the client to move this
+JSON file from any folder, or pass `reva client --config <file>` /
+`--server http://host:3000`. Set `REVA_CLIENT_CONFIG` to override the config path.
+Login sessions otherwise live in WebKit's (Linux) or WebView2's (Windows) cookie
+store. Downloads from the web UI are saved to `~/Downloads` on Linux and
+`%USERPROFILE%\Downloads` on Windows (`REVA_CLIENT_DOWNLOADS_DIR` overrides the
+latter).
 
 To build a Linux installer that includes the Node app, server CLI and native
 `reva-client` binary (plus a desktop entry), run:
@@ -180,6 +187,23 @@ libraries at runtime; end users need GTK 3 and WebKit2GTK 4.0/4.1 installed.
 The packages install the REVA Client logo in the hicolor icon theme, add an
 application-menu entry, and place a launcher shortcut on the installing user's
 desktop when a Desktop directory exists.
+
+To build the Windows x64 client package, run:
+
+```bash
+npm run package:windows
+```
+
+This writes `dist/reva-<version>-windows-x64.zip` containing `reva-client.exe`,
+`WebView2Loader.dll` and documentation. Cross-compiling from Linux requires Rust
+with the `x86_64-pc-windows-gnu` target and MinGW-w64 (`gcc-mingw-w64-x86-64`);
+the script uses that target by default and honors `REVA_WINDOWS_TARGET` and
+`REVA_SKIP_CLIENT_BUILD=1`. The zip is a standalone desktop client that connects to
+a team server started with `reva web` or `reva server`; it reuses the same
+`/api/auth/client/login` endpoint, JSON login config and `--server` / `--config` /
+`REVA_CLIENT_CONFIG` options as the Linux client. End users need Windows 10/11 with
+the Microsoft Edge WebView2 Runtime, which is included with current Windows
+releases (install the Evergreen WebView2 Runtime if it is missing).
 
 ### Zword and REA
 

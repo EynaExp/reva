@@ -13,6 +13,7 @@
     "client:dev": "cargo run --manifest-path client/Cargo.toml --",
     "client:test": "cargo test --manifest-path client/Cargo.toml",
     "package:linux": "bash scripts/package-linux.sh",
+    "package:windows": "bash scripts/package-windows.sh",
     "build:css": "tailwindcss -i ./styles/tailwind.css -o ./public/vendor/tailwind.css --minify",
     "build:assets": "npm run build:css && node scripts/build-vendor.mjs",
     "build:zword": "node scripts/build-zword.mjs",
