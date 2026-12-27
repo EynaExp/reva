@@ -58,7 +58,8 @@ Options (server status / stop):
 Options (client):
   --server <url>             Open the desktop client directly at this server
   --config <file>            Import a login config JSON (server, username, password)
-  --debug                    Enable WebKit developer extras
+  --debug                    Enable WebKit developer extras and stay attached
+  --foreground               Keep the desktop client attached to this terminal
 
 Environment:
   ADMIN_PASSWORD             Non-interactive first-run admin password
@@ -434,9 +435,21 @@ export async function launchClient({
   }
   const args = [...(options.clientArgs || [])];
   if (options.serverUrl) args.push('--server', options.serverUrl);
-  const child = spawnImpl(binary, args, { stdio: 'inherit', env });
-  // The GUI process detaches from the shell on Windows; keep the CLI attached
-  // everywhere so terminal logs and exit codes stay visible.
+  const foreground = args.includes('--debug') || args.includes('--foreground');
+  const child = spawnImpl(binary, args, {
+    stdio: foreground ? 'inherit' : 'ignore',
+    detached: !foreground,
+    windowsHide: !foreground,
+    env,
+  });
+  if (!foreground) {
+    // Launch the GUI detached so the shell prompt returns and GTK/WebView
+    // warnings stay out of the terminal. `--debug`/`--foreground` keep it
+    // attached for development.
+    child.on?.('error', () => {});
+    child.unref?.();
+    return { code: 0, missing: false, detached: true };
+  }
   return await new Promise((resolve, reject) => {
     child.once('error', (err) => reject(new Error(`Could not start REVA client: ${err.message}`)));
     child.once('exit', (code, signal) => resolve({ code: code ?? (signal ? 1 : 0), signal, missing: false }));

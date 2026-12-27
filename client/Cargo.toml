@@ -15,6 +15,7 @@ serde_json = "1"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 
 [target.'cfg(not(windows))'.dependencies]
+libc = "0.2"
 libloading = "0.8"
 
 [target.'cfg(windows)'.dependencies]

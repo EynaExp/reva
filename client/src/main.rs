@@ -61,6 +61,7 @@ struct CliOptions {
     server: Option<String>,
     config: Option<String>,
     debug: bool,
+    foreground: bool,
     help: bool,
     version: bool,
 }
@@ -76,6 +77,7 @@ fn usage(version: &str) -> String {
          \x20 --server <url>   Start with this server address\n\
          \x20 --config <file>  Import login config (server, username, password)\n\
          \x20 --debug          Enable webview developer tools\n\
+         \x20 --foreground     Stay attached to this terminal\n\
          \x20 --help           Show this help\n\
          \x20 --version        Show the version\n\
          \n\
@@ -96,6 +98,7 @@ fn parse_cli(args: &[String]) -> Result<CliOptions, String> {
             "--help" | "-h" => options.help = true,
             "--version" | "-V" => options.version = true,
             "--debug" => options.debug = true,
+            "--foreground" => options.foreground = true,
             "--server" | "-s" => {
                 let value = args
                     .get(index + 1)
@@ -1344,6 +1347,7 @@ fn run_gui(
     pointers.push(ptr::null_mut());
     let mut argv = pointers.as_mut_ptr();
     let icon_path = find_icon_path();
+    api.silence_gtk_logs();
     unsafe {
         (api.gtk_init)(&mut argc, &mut argv);
         if let Some(path) = icon_path {
@@ -1558,6 +1562,36 @@ fn run_gui(
     result
 }
 
+/// Detach from the launching terminal so the GUI keeps running in the
+/// background and the shell prompt returns immediately.
+#[cfg(not(windows))]
+fn detach_terminal() -> Result<(), String> {
+    use std::os::unix::io::AsRawFd;
+    unsafe {
+        let pid = libc::fork();
+        if pid < 0 {
+            return Err(format!(
+                "Could not start in the background: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        if pid > 0 {
+            libc::_exit(0);
+        }
+        libc::setsid();
+        let devnull = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/null")
+            .map_err(|error| format!("Could not open /dev/null: {error}"))?;
+        let fd = devnull.as_raw_fd();
+        libc::dup2(fd, libc::STDIN_FILENO);
+        libc::dup2(fd, libc::STDOUT_FILENO);
+        libc::dup2(fd, libc::STDERR_FILENO);
+    }
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let options = match parse_cli(&args) {
@@ -1624,6 +1658,12 @@ fn main() {
                 std::process::exit(1);
             }
         };
+        if !options.debug && !options.foreground {
+            if let Err(error) = detach_terminal() {
+                eprintln!("Error: {error}");
+                std::process::exit(1);
+            }
+        }
         if let Err(error) = run_gui(api, startup, options.debug, config_path) {
             eprintln!("Error: {error}");
             std::process::exit(1);
@@ -1703,6 +1743,7 @@ mod tests {
         assert!(parse_cli(&["--server".to_string()]).is_err());
         assert!(parse_cli(&["--bogus".to_string()]).is_err());
         assert!(parse_cli(&["--help".to_string()]).unwrap().help);
+        assert!(parse_cli(&["--foreground".to_string()]).unwrap().foreground);
         let with_config = parse_cli(&[
             "--config".to_string(),
             "/tmp/reva-login.json".to_string(),

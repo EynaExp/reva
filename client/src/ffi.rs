@@ -6,8 +6,23 @@
 
 use std::ffi::CString;
 use std::os::raw::{c_char, c_float, c_int, c_uint, c_ulong, c_void};
+use std::ptr;
 
 use libloading::Library;
+
+type GLogFunc = unsafe extern "C" fn(*const c_char, c_uint, *const c_char, *mut c_void);
+type GLogSetHandler =
+    unsafe extern "C" fn(*const c_char, c_uint, Option<GLogFunc>, *mut c_void) -> c_uint;
+
+/// Swallow GTK/GDK warnings and messages (missing cursor theme, portal notices,
+/// etc.) so a terminal launch stays quiet. Errors and criticals still print.
+unsafe extern "C" fn discard_log(
+    _domain: *const c_char,
+    _level: c_uint,
+    _message: *const c_char,
+    _data: *mut c_void,
+) {
+}
 
 type GtkInit = unsafe extern "C" fn(*mut c_int, *mut *mut *mut c_char);
 type GtkMain = unsafe extern "C" fn();
@@ -158,6 +173,7 @@ pub struct Api {
     pub gtk_widget_set_halign: GtkWidgetSetAlign,
 
     pub g_signal_connect_data: GSignalConnectData,
+    pub g_log_set_handler: Option<GLogSetHandler>,
 
     pub webkit_web_view_new: WebKitWebViewNew,
     pub webkit_web_view_load_uri: WebKitWebViewLoadUri,
@@ -331,6 +347,18 @@ impl Api {
             soup_cookie_set_http_only: "soup_cookie_set_http_only",
         );
 
+        let g_log_set_handler = unsafe {
+            gtk.get::<GLogSetHandler>(b"g_log_set_handler\0")
+                .ok()
+                .map(|value| *value)
+        }
+        .or_else(|| unsafe {
+            gobject
+                .get::<GLogSetHandler>(b"g_log_set_handler\0")
+                .ok()
+                .map(|value| *value)
+        });
+
         Ok(Api {
             _gtk: gtk,
             _gobject: gobject,
@@ -402,6 +430,16 @@ impl Api {
             soup_cookie_new,
             soup_cookie_set_secure,
             soup_cookie_set_http_only,
+            g_log_set_handler,
         })
+    }
+
+    pub fn silence_gtk_logs(&self) {
+        if let Some(set_handler) = self.g_log_set_handler {
+            unsafe {
+                // G_LOG_LEVEL_WARNING | MESSAGE | INFO | DEBUG (errors excluded).
+                set_handler(ptr::null(), 240, Some(discard_log), ptr::null_mut());
+            }
+        }
     }
 }
