@@ -433,9 +433,12 @@ export async function launchClient({
     );
     return { code: 1, missing: true };
   }
-  const args = [...(options.clientArgs || [])];
+  // `--foreground` is a CLI-only switch; the client itself always has the
+  // option, but older installed clients only need `--debug`.
+  const args = [...(options.clientArgs || [])].filter((arg) => arg !== '--foreground');
   if (options.serverUrl) args.push('--server', options.serverUrl);
-  const foreground = args.includes('--debug') || args.includes('--foreground');
+  const foreground = (options.clientArgs || []).includes('--debug')
+    || (options.clientArgs || []).includes('--foreground');
   const child = spawnImpl(binary, args, {
     stdio: foreground ? 'inherit' : 'ignore',
     detached: !foreground,
