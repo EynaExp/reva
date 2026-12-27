@@ -33,11 +33,12 @@ Upload a binary, firmware, package, script or archive. REVA opens it in an isola
 - **Analyse real files safely.** Single files, folders, or password-free ZIP/RAR packages. Every session gets its own Docker sandbox with no network and no host mount by default.
 - **Reverse engineer with real tools.** REA MCP tools for binary sessions, functions, decompilation, disassembly, xrefs, strings, decryption, crypto, region classification, audits, SBOM, unpacking and emulation.
 - **Use a CLI-style RE toolbox.** `leanrea_*` tools for inventory, checksec, strings, hex, disassembly, grep, ROPgadget, one_gadget, binwalk and entropy graphs.
-- **Let an AI analyst do the work.** Tool calling, multi-step investigation, goal checking, evidence citations and honest uncertainty instead of guesses.
+- **Let an AI analyst do the work.** Tool calling, multi-step investigation, live reasoning and tool activity in the activity card, goal checking, evidence citations and honest uncertainty instead of guesses. A failed turn stays in the conversation with its logs and a retry action.
 - **Explore in a workspace.** Pseudocode, assembly, hex/data, strings and functions; call graphs, control flow, coverage, bookmarks, rename suggestions and feature finding.
 - **Keep findings and map them.** Save evidence-backed findings and map them to MITRE ATT&CK Enterprise techniques; export JSON, Markdown or SARIF.
 - **Run guided goals.** Turn a task into a checklist the agent verifies with evidence before marking it complete.
-- **Administer the instance.** Full-screen admin panel for users and model policies, AI providers and models, agent skills, MCP servers, sandbox settings and the audit log.
+- **Administer the instance.** Full-screen admin panel for users and model policies (including per-account personal providers), AI providers and models, agent skills, MCP servers, sandbox settings and the audit log.
+- **Pick models quickly.** The header model picker is height-bounded and searchable when a provider exposes many models, and **Detect models** repairs a provider default that was renamed or retired.
 - **Extend when needed.** Optional Zword decompiler, third-party MCP servers, and CTF images for web, crypto, Windows and Android work.
 
 ## Supported formats
@@ -120,7 +121,7 @@ cd ~/reva
 docker compose exec -T reva cat /app/data/bootstrap-admin-password
 ```
 
-Add an AI provider under **Admin panel → AI models** to enable the conversational analyst. Without one, REVA still runs local REA analysis and deterministic tool routing.
+Add an AI provider under **Admin panel → AI models** to enable the conversational analyst. Without one, REVA still runs local REA analysis and deterministic tool routing. Regular users can also save their own private endpoint under **My model provider** when the account policy allows own keys; admins can disable that per account.
 
 ## Run modes
 

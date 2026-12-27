@@ -547,8 +547,9 @@ Quick prompts and **Run goals** preserve the question you are typing.
 - clicking the **model pill** in the header opens a model picker: admins get the models of the
   configured AI providers plus a **Manage AI models** shortcut, other users get the models their
   administrator allowed, labelled **MODELS ALLOWED FOR YOUR ACCOUNT**, plus **Use account
-  default**; a permitted user can also switch to their own personal provider. The chosen model
-  is applied to the next question;
+  default**; a permitted user can also switch to their own personal provider. The list is
+  height-bounded and has a search box when a provider exposes many models. The chosen model is
+  applied to the next question;
 - when the answer model changes mid-conversation, a thin divider with the new model name is shown
   in the chat, both live and after reopening the session;
 - if a provider request fails, the question and a failed activity card stay in the conversation
