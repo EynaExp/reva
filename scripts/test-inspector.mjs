@@ -64,10 +64,12 @@ export async function testInspector({ check, evaluate, wait, tab, output, viewpo
   check(await evaluate(`document.querySelector('[data-view="strings"]').ariaPressed==='true'`), 'Back restores the string list');
   await click('#inspectForward');
   await click('.inspect-ref[title="Inspect 0x00401010"]');
-  const split = await evaluate(`(() => {
+  const splitCondition = `(() => {
     const panel=document.getElementById('inspectorPanel'),left=document.getElementById('chatForm').getBoundingClientRect(),right=panel.getBoundingClientRect();
     return panel.open && !panel.matches(':modal') && left.right<right.left && right.right<=innerWidth && right.width>350 && getComputedStyle(document.getElementById('fileSidebar')).display==='none' && document.getElementById('inspectViewer').textContent.includes('helper');
-  })()`);
+  })()`;
+  await wait(splitCondition);
+  const split = await evaluate(splitCondition);
   check(split, 'Clicking a padded address opens the corresponding evidence beside chat and replaces Files');
   const before = await evaluate(`document.getElementById('inspectorDivider').focus();document.getElementById('inspectorPanel').clientWidth`);
   await key('ArrowLeft', 'ArrowLeft');

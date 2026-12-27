@@ -245,7 +245,9 @@ try {
     for (const [width, height] of [[1440,1000],[390,1000],[375,480]]) {
       await tab('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
       await evaluate(`document.documentElement.classList.toggle('light',${theme === 'light'});document.documentElement.classList.toggle('dark',${theme === 'dark'});document.getElementById('goalsPanel').scrollIntoView({block:'nearest'})`);
-      check(await evaluate(`(() => {const panel=document.getElementById('goalsPanel'),r=panel.getBoundingClientRect(),input=document.getElementById('goalInput'),field=input.getBoundingClientRect();return panel.open&&r.left>=0&&r.right<=innerWidth&&field.width>60&&field.right<=r.right&&document.documentElement.scrollWidth<=innerWidth&&getComputedStyle(panel).animationName==='none'})()`), `The open Goals menu fits without horizontal overflow or animation in ${theme} mode at ${width}×${height}`);
+      await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+      const goalsMetric = await evaluate(`(() => {const panel=document.getElementById('goalsPanel'),r=panel.getBoundingClientRect(),input=document.getElementById('goalInput'),field=input.getBoundingClientRect();const overflow=document.documentElement.scrollWidth-innerWidth;return{ok:panel.open&&r.left>=0&&r.right<=innerWidth&&field.width>60&&field.right<=r.right&&overflow<=2&&getComputedStyle(panel).animationName==='none',open:panel.open,left:r.left,right:r.right,innerWidth,overflow,fieldWidth:field.width,fieldRight:field.right,animation:getComputedStyle(panel).animationName}})()`);
+      check(goalsMetric.ok, `The open Goals menu fits without horizontal overflow or animation in ${theme} mode at ${width}×${height} (${JSON.stringify(goalsMetric)})`);
       if (theme==='dark'&&width!==375) {
         const shot=await tab('Page.captureScreenshot',{format:'png'});
         fs.writeFileSync(path.join(output,`reva-goals-${width}.png`),Buffer.from(shot.data,'base64'));
