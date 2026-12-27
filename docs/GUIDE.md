@@ -165,7 +165,9 @@ npm run package:linux
 
 This writes `dist/reva-<version>-linux-<arch>.tar.gz` (with an `install.sh`) and,
 when `dpkg-deb` is available, `dist/reva_<version>_<arch>.deb`. Both include the
-server, CLI and native client. Node.js 22.13+ is required at runtime. The Rust client
+server, CLI, native client, sandbox seccomp profile, Dockerfiles and the bundled
+`rea` analyzer so installed servers can build and start their own sandboxes.
+Node.js 22.13+ is required at runtime. The Rust client
 builds without WebKit/GTK development headers because it loads the desktop
 libraries at runtime; end users need GTK 3 and WebKit2GTK 4.0/4.1 installed.
 The packages install the REVA Client logo in the hicolor icon theme, add an

@@ -45,15 +45,17 @@ cp package.json package-lock.json "$PROD_DEPS/"
 rm -f "$PROD_DEPS/package.json" "$PROD_DEPS/package-lock.json"
 
 step "Staging the application"
-mkdir -p "$STAGE/bin" "$STAGE/cli" "$STAGE/server" "$STAGE/public" "$STAGE/docs"
-cp bin/reva.js "$STAGE/bin/reva.js"
+mkdir -p "$STAGE/bin" "$STAGE/cli" "$STAGE/server" "$STAGE/public" "$STAGE/docs" "$STAGE/security"
+cp bin/reva.js bin/rea "$STAGE/bin/"
 cp client/target/release/reva-client "$STAGE/bin/reva-client"
-chmod 755 "$STAGE/bin/reva.js" "$STAGE/bin/reva-client"
+chmod 755 "$STAGE/bin/reva.js" "$STAGE/bin/rea" "$STAGE/bin/reva-client"
 cp cli/reva.js "$STAGE/cli/reva.js"
 cp -R server/. "$STAGE/server/"
 cp -R public/. "$STAGE/public/"
 find "$STAGE/public" -name '*.map' -delete
 cp docs/GUIDE.md docs/API.md docs/SECURITY-REVIEW.md "$STAGE/docs/"
+cp -R security/. "$STAGE/security/"
+cp Dockerfile.sandbox Dockerfile.mcp .dockerignore "$STAGE/"
 cp README.md LICENSE package.json package-lock.json "$STAGE/"
 mv "$PROD_DEPS/node_modules" "$STAGE/node_modules"
 rm -rf "$PROD_DEPS"
@@ -95,9 +97,12 @@ if ! ldconfig -p 2>/dev/null | grep -E 'libwebkit2gtk-4\.[01]\.so\.0|libwebkit2g
 fi
 
 mkdir -p "$APP_DIR" "$BIN_DIR" "$DATA_HOME/applications" "$DATA_HOME/icons"
-for item in bin cli server public docs share node_modules package.json package-lock.json README.md LICENSE reva; do
-  rm -rf "$APP_DIR/$item"
-  cp -R "$SRC/$item" "$APP_DIR/$item"
+for item in "$SRC"/* "$SRC"/.[!.]*; do
+  [[ -e $item ]] || continue
+  name=${item##*/}
+  [[ $name == install.sh ]] && continue
+  rm -rf "$APP_DIR/$name"
+  cp -R "$item" "$APP_DIR/$name"
 done
 ln -sfn "$APP_DIR/reva" "$BIN_DIR/reva"
 ln -sfn "$APP_DIR/bin/reva-client" "$BIN_DIR/reva-client"
@@ -136,6 +141,10 @@ Add $BIN_DIR to PATH if it is not already there.
 INFO
 EOF
 chmod 755 "$STAGE/install.sh"
+
+for required in bin/rea security/seccomp-reva.json Dockerfile.sandbox Dockerfile.mcp; do
+  [[ -f "$STAGE/$required" ]] || { echo "Missing runtime file in package: $required" >&2; exit 1; }
+done
 
 step "Building Linux tarball"
 tar -C "$DIST/stage" -czf "$DIST/$PACKAGE_NAME.tar.gz" "$PACKAGE_NAME"
