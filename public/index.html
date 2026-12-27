@@ -645,10 +645,12 @@
 
   <!-- Model picker -->
   <dialog id="modelModal" class="bg-transparent p-0 m-auto backdrop:bg-black/70">
-    <div class="w-96 max-w-[95vw] bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-3 text-zinc-100">
+    <div class="model-picker-box w-96 max-w-[95vw] max-h-[85vh] bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-3 text-zinc-100">
       <h3 class="text-sm font-medium">Choose a model</h3>
       <div class="text-[11px] text-zinc-500 -mt-2">Applies to the next question in this session.</div>
-      <div id="modelOptions" class="space-y-1.5"></div>
+      <label class="sr-only" for="modelSearch">Search models</label>
+      <input id="modelSearch" type="search" class="model-search" placeholder="Search models…" autocomplete="off" spellcheck="false" />
+      <div id="modelOptions" class="space-y-1.5 model-options"></div>
       <div class="flex items-center justify-between gap-2 pt-1">
         <button id="modelClearBtn" type="button" class="text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer">Use server default</button>
         <button id="modelSettingsBtn" type="button" class="text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer hidden">Manage AI models…</button>

@@ -152,7 +152,7 @@ const els = {
   newPolicyMode: $('newPolicyMode'), newModel: $('newModel'), newAllowedList: $('newAllowedList'), newAllowedSearch: $('newAllowedSearch'), newAllowedCount: $('newAllowedCount'), newOwnKey: $('newOwnKey'),
   globalModelForm: $('globalModelForm'), globalProvider: $('globalProvider'),
   globalBaseUrl: $('globalBaseUrl'), globalModelName: $('globalModelName'),
-  modelModal: $('modelModal'), modelOptions: $('modelOptions'), modelModalClose: $('modelModalClose'),
+  modelModal: $('modelModal'), modelOptions: $('modelOptions'), modelSearch: $('modelSearch'), modelModalClose: $('modelModalClose'),
   modelClearBtn: $('modelClearBtn'), modelSettingsBtn: $('modelSettingsBtn'),
   personalModelModal: $('personalModelModal'), personalModelForm: $('personalModelForm'), personalModelClose: $('personalModelClose'),
   personalModelPermission: $('personalModelPermission'), personalProvider: $('personalProvider'), personalApiMode: $('personalApiMode'),
@@ -3987,6 +3987,7 @@ async function openModelPicker() {
   if (!isAdmin && !state.personalLlm) await loadPersonalLlm();
   els.modelSettingsBtn.classList.remove('hidden');
   els.modelSettingsBtn.textContent = isAdmin ? 'Manage AI models…' : 'My provider…';
+  els.modelSearch.value = '';
   els.modelOptions.innerHTML = '<div class="text-xs text-zinc-500">Loading models…</div>';
   if (!els.modelModal.open) els.modelModal.showModal();
 
@@ -4031,6 +4032,37 @@ async function openModelPicker() {
       }
     });
   });
+  filterModelChoices();
+}
+
+/** Show only model choices matching the picker search box. */
+function filterModelChoices() {
+  if (!els.modelSearch || !els.modelOptions) return;
+  const named = [...els.modelOptions.querySelectorAll('.model-choice')].filter((button) => button.dataset.model);
+  els.modelSearch.classList.toggle('hidden', named.length === 0);
+  if (!named.length) return;
+  const query = els.modelSearch.value.trim().toLowerCase();
+  const groups = [...els.modelOptions.querySelectorAll('.model-picker-group')];
+  let visible = 0;
+  for (const group of groups) {
+    let groupVisible = 0;
+    for (const button of group.querySelectorAll('.model-choice')) {
+      const special = button.classList.contains('model-default') || button.classList.contains('model-personal');
+      const matches = !query || special || button.textContent.toLowerCase().includes(query);
+      button.classList.toggle('hidden', !matches);
+      if (matches) groupVisible++;
+    }
+    group.classList.toggle('hidden', groupVisible === 0);
+    visible += groupVisible;
+  }
+  let empty = els.modelOptions.querySelector('.model-search-empty');
+  if (!empty) {
+    empty = document.createElement('div');
+    empty.className = 'model-search-empty hidden text-xs text-zinc-500';
+    empty.textContent = 'No models match your search.';
+    els.modelOptions.appendChild(empty);
+  }
+  empty.classList.toggle('hidden', visible > 0);
 }
 
 async function choosePersonalProvider() {
@@ -4134,6 +4166,7 @@ els.modelSettingsBtn.addEventListener('click', () => {
   else openPersonalModelSettings();
 });
 els.modelModalClose.addEventListener('click', () => els.modelModal.close());
+els.modelSearch.addEventListener('input', filterModelChoices);
 els.personalModelClose.addEventListener('click', () => els.personalModelModal.close());
 els.personalLoadModels.addEventListener('click', () => probePersonalModel('models'));
 els.personalTestModel.addEventListener('click', () => probePersonalModel('test'));
