@@ -541,6 +541,8 @@ Quick prompts and **Run goals** preserve the question you are typing.
   is applied to the next question;
 - when the answer model changes mid-conversation, a thin divider with the new model name is shown
   in the chat, both live and after reopening the session;
+- if a provider request fails, the question and a failed activity card stay in the conversation
+  with the provider error and the captured steps, instead of disappearing after the job ends;
 - edit a previous user message with the ✎ action to branch the conversation: later turns are
   replaced and a fresh answer is generated from the edited question;
 - uploads show a live percentage progress bar for both new sessions and added files, exposed as an

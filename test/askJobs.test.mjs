@@ -48,6 +48,21 @@ test('deletion cancels the provider, notifies SSE, and blocks late persistence',
   assert.equal(finals[0].status, 'cancelled');
 });
 
+test('a failed ask keeps the question and a failed assistant turn in history', async () => {
+  const session = { id: 'failed-ask', chatHistory: [] };
+  const manager = createJobManager({ save() {}, answer: async () => { throw new Error('Provider offline'); } });
+  const job = manager.start(session, 'Summarize the file', {}, { model: 'gpt-6.3-astra' });
+  await job.done;
+  assert.equal(session.chatHistory.length, 2);
+  assert.equal(session.chatHistory[0].content, 'Summarize the file');
+  assert.equal(session.chatHistory[1].mode, 'error');
+  assert.match(session.chatHistory[1].content, /Provider offline/);
+  assert.equal(session.chatHistory[1].model, 'gpt-6.3-astra');
+  assert.ok(session.chatHistory[1].events.some(event => event.type === 'error'));
+  assert.equal(job.status, 'error');
+  assert.equal(session.activeJobId, null);
+});
+
 test('failed regeneration retains the existing answer and saves a retryable outcome', async () => {
   const session = { id: 'regen', chatHistory: [{ role: 'user', content: 'q' }, { role: 'assistant', content: 'Keep me' }] };
   const manager = createJobManager({ save() {}, answer: async () => { throw new Error('Provider offline'); } });

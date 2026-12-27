@@ -45,6 +45,9 @@ export function describeActivityLog(event = {}) {
       text: `← ${event.tool || 'tool'} ${event.ok === false ? 'error' : 'ok'}: ${compactResult(event.text)}`,
     };
   }
+  if (event.type === 'error') {
+    return { tone: 'error', text: String(event.text || 'Analysis failed') };
+  }
   return {
     tone: 'note',
     text: String(event.text || ''),
@@ -73,6 +76,7 @@ export function buildActivityTrace(events = [], options = {}) {
   let firstAt = Infinity;
   let lastAt = -Infinity;
   let answerReadyAt = null;
+  let failedEvent = false;
 
   const touchClock = (value) => {
     if (Number.isFinite(value)) {
@@ -259,6 +263,12 @@ export function buildActivityTrace(events = [], options = {}) {
       continue;
     }
 
+    if (event.type === 'error') {
+      closeThinking(at);
+      failedEvent = true;
+      continue;
+    }
+
     if (event.type === 'progress' || event.type === 'status') {
       const text = String(event.text || '').trim();
       if (event.type === 'status' && /^Answer ready\.?$/i.test(text)) {
@@ -322,8 +332,8 @@ export function buildActivityTrace(events = [], options = {}) {
       detail = '';
       headerState = 'running';
     }
-  } else if (items.length) {
-    const failed = errorCount > 0 || items.some(item => item.state === 'failed');
+  } else if (items.length || failedEvent) {
+    const failed = failedEvent || errorCount > 0 || items.some(item => item.state === 'failed');
     title = failed ? 'Analysis failed' : 'Analysis completed';
     detail = `${items.length} step${items.length === 1 ? '' : 's'}${errorCount ? ` · ${errorCount} failed` : ''}`;
     state = failed ? 'failed' : 'done';

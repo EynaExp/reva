@@ -1310,7 +1310,9 @@ html.light .activity-card {
   --activity-active-rgb: 5, 150, 105;
 }
 .activity-card.is-running { border-color: #2b2e35; }
+.activity-card[data-state="failed"] { border-color: rgba(248, 113, 113, .38); }
 html.light .activity-card.is-running { border-color: #d5d7dd; }
+html.light .activity-card[data-state="failed"] { border-color: rgba(220, 38, 38, .35); }
 .activity-summary {
   display: flex;
   align-items: center;

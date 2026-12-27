@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { commitFailedAnswer } from './analysisRecords.js';
 
 export function jobPayload(job) {
   const payload = {
@@ -68,7 +69,31 @@ export function createJobManager({ answer, save, audit = () => {}, isLive = s =>
       if (job.status !== 'running') return;
       job.status = controller.signal.aborted || err?.name === 'AbortError' ? 'cancelled' : 'error';
       job.error = job.status === 'cancelled' ? 'Stopped by user' : (err.message || 'Analysis failed');
-      if (restoreChatHistory) session.chatHistory = restoreChatHistory;
+      job.events.push({
+        type: 'error',
+        text: job.error,
+        at: Date.now(),
+        id: `${job.id}:${++job.sequence}`,
+      });
+      job.updatedAt = new Date().toISOString();
+      if (restoreChatHistory) {
+        session.chatHistory = restoreChatHistory;
+      } else if (job.status === 'error' && !Number.isInteger(options.replaceIndex) && isLive(session)) {
+        // Keep the question and a failed assistant turn in the conversation so
+        // the UI can render the failure after its post-job refresh.
+        try {
+          job.result = {
+            message: commitFailedAnswer(session, question, {
+              error: job.error,
+              events: [...job.events],
+              model: options.model,
+              provider: options.provider,
+            }, options),
+          };
+        } catch {
+          // The job payload still carries the error and events for the UI.
+        }
+      }
     }).finally(() => {
       clearTimeout(checkpoint);
       session.busy = false;

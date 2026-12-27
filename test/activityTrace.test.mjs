@@ -144,6 +144,18 @@ test('a failed local tool is preserved as the saved failure state', () => {
   assert.equal(trace.items[1].state, 'done');
 });
 
+test('a job error event is preserved as the saved failure state', () => {
+  const trace = buildActivityTrace([
+    { type: 'status', text: 'Working toward your goal — step 1', at: 100 },
+    { type: 'error', text: 'The operation was aborted due to timeout', at: 200 },
+  ]);
+
+  assert.equal(trace.state, 'failed');
+  assert.equal(trace.title, 'Analysis failed');
+  assert.equal(trace.items.length, 1);
+  assert.equal(trace.items[0].state, 'done');
+});
+
 test('older saved messages are rebuilt from thinking steps and tool calls', () => {
   const events = activityEventsForMessage({
     thinking: { steps: [{ kind: 'progress', text: 'Checking main' }, { kind: 'progress', text: 'Checking helper' }] },

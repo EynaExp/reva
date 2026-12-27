@@ -253,7 +253,12 @@ const jobManager = createJobManager({
 const askJobs = jobManager.jobs;
 const startAskJob = (session, question, config, options = {}) => {
   const { fallbackConfigs, ...primary } = config;
-  return jobManager.start(session, question, primary, { ...options, fallbackConfigs });
+  return jobManager.start(session, question, primary, {
+    ...options,
+    fallbackConfigs,
+    model: options.model || primary.model,
+    provider: options.provider || primary.provider,
+  });
 };
 
 function filesFor(s) {

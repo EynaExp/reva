@@ -1575,7 +1575,7 @@ function renderActivityCard(events, { thinking = null, toolCalls = [] } = {}) {
   const resolved = activityEventsForMessage({ events, thinking, toolCalls });
   if (!resolved.length) return '';
   const trace = buildActivityTrace(resolved, { live: false });
-  if (!trace.items.length) return '';
+  if (!trace.items.length && trace.state !== 'failed') return '';
   const seq = ++activityCardSeq;
   const bodyId = `activity-body-${seq}`;
   const logsId = `activity-logs-${seq}`;
