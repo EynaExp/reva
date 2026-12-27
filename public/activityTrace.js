@@ -48,6 +48,9 @@ export function describeActivityLog(event = {}) {
   if (event.type === 'error') {
     return { tone: 'error', text: String(event.text || 'Analysis failed') };
   }
+  if (event.thinking) {
+    return { tone: 'note', text: String(event.text || '').slice(0, 800) };
+  }
   return {
     tone: 'note',
     text: String(event.text || ''),
@@ -325,7 +328,9 @@ export function buildActivityTrace(events = [], options = {}) {
     state = 'running';
     if (active) {
       title = active.title;
-      detail = '';
+      detail = active.kind === 'thinking' && active.steps?.length
+        ? String(active.steps.at(-1).text || '').replace(/\s+/g, ' ').trim().slice(0, 400)
+        : '';
       headerState = active.state;
     } else {
       title = 'AI thinking';

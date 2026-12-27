@@ -890,10 +890,12 @@ the model on every question, so a user cannot override a locked model by sending
    a working model or configured fallback.
 6. The green loading dot and elapsed timer open a live **analysis progress** panel automatically.
    It shows public progress summaries, tool checks, results, and verification updates while work runs.
-   Providers with streaming support also send activity updates and public reasoning summaries when
-   available. Private reasoning deltas are not displayed. Other providers show request status and
-   periodic waiting updates. You can collapse or reopen the panel at any time; the completed answer
-   keeps its progress history collapsed under **Analysis progress**.
+   Providers with streaming support also stream their thinking text into the AI thinking row, so you
+   can see the model reasoning live; the latest line is also shown next to the header while it works.
+   Partial tool arguments stay hidden until the call is complete. Other providers show request status
+   and periodic waiting updates, and record any thinking text they return in the same row. You can
+   collapse or reopen the panel at any time; the completed answer keeps its progress history
+   collapsed under **Analysis progress**.
 7. Open **Goals** under Export and above Files to add a checklist for the conversation.
    Add, edit, or remove goals; they are saved with the conversation. Checkboxes display
    REVA's verified completion status and cannot be toggled by users.

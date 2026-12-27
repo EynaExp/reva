@@ -345,7 +345,7 @@ test('fallback models share the analysis budget instead of restarting an unlimit
   assert.match(result.answer, /analysis turn limit/);
 });
 
-test('tool progress streams before execution and only public summaries are saved', async t => {
+test('tool progress streams before execution and reasoning reaches the thinking card', async t => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   let calls = 0;
@@ -377,15 +377,15 @@ test('tool progress streams before execution and only public summaries are saved
     provider: 'custom', model: 'fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
   }, event => {
     events.push(event);
-    if (event.type === 'progress' && event.text.includes('model is analyzing')) {
+    if (event.type === 'progress' && (event.thinking || /thinking|analyzing/i.test(event.text))) {
       assert.equal(calls, 0, 'stream activity precedes completed tool execution');
       release();
     }
   });
   assert.equal(calls, 1);
   assert.ok(events.some(e => e.type === 'progress' && e.text === 'I am checking the validation function.'));
-  assert.doesNotMatch(JSON.stringify(events), /PRIVATE_REASONING_FIXTURE/);
-  assert.doesNotMatch(JSON.stringify(result.thinking), /PRIVATE_REASONING_FIXTURE/);
+  assert.ok(events.some(e => e.thinking === true && String(e.text).includes('PRIVATE_REASONING_FIXTURE')), 'reasoning reaches the thinking stream');
+  assert.match(JSON.stringify(result.thinking), /PRIVATE_REASONING_FIXTURE/);
   assert.ok(result.thinking.steps.some(step => step.kind === 'progress'));
   assert.equal(result.completion.status, 'complete');
 });

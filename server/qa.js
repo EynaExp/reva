@@ -338,9 +338,30 @@ function providerRequest(config, body, options = {}) {
   };
 }
 
+/** Thinking/thought text a native provider returned with a non-stream reply. */
+function nativeThinkingText(type, data) {
+  if (type === 'gemini') {
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    return parts.filter(part => part?.thought).map(part => part.text || '').join('\n').trim();
+  }
+  if (type === 'anthropic') {
+    const parts = data?.content || [];
+    return parts.filter(part => part?.type === 'thinking').map(part => part.thinking || part.text || '').join('\n').trim();
+  }
+  if (type === 'ollama') return String(data?.message?.thinking || '').trim();
+  return '';
+}
+
 async function parseProviderReply(resp, config, onProgress, onActivity) {
   const native = nativeLlm[config.type];
-  if (native) return native.parse(await resp.json(), config);
+  if (native) {
+    const data = await resp.json();
+    if (onProgress) {
+      const thinking = nativeThinkingText(config.type, data);
+      if (thinking) onProgress({ type: 'progress', progressId: `native-thinking-${config.type}`, thinking: true, text: thinking.slice(-8000) });
+    }
+    return native.parse(data, config);
+  }
   if (!config.responses) return parseChatResponse(resp, onProgress, onActivity);
   const text = await readProviderText(resp, onProgress, onActivity);
   if (!(resp.headers.get('content-type') || '').includes('text/event-stream') && !/^(?:event|data):/m.test(text)) {

@@ -32,17 +32,19 @@ test('partial UTF-8 frames assemble and public summary updates reuse one identit
   assert.equal(new Set(events.map(e => e.progressId)).size, 1);
 });
 
-test('private reasoning and partial tool arguments never enter progress events', async () => {
+test('reasoning deltas surface as thinking while tool arguments stay hidden', async () => {
   const text = frame({ choices: [{ delta: { reasoning_content: 'PRIVATE_REASONING_FIXTURE' } }] })
     + frame({ type: 'response.reasoning.delta', delta: 'PRIVATE_REASONING_FIXTURE' })
     + frame({ choices: [{ delta: { tool_calls: [{ function: { name: 'inspect', arguments: 'PRIVATE_ARGUMENTS_FIXTURE' } }] } }] })
     + frame({ type: 'response.output_text.delta', delta: 'UNVERIFIED_DRAFT_FIXTURE' });
   const events = [];
   await readProviderText(response(text), e => events.push(e));
-  assert.equal(events.length, 3);
-  assert.doesNotMatch(JSON.stringify(events), /PRIVATE_|UNVERIFIED_/);
-  assert.match(events[0].text, /analyzing/);
-  assert.match(events[1].text, /tool check/);
+  const serialized = JSON.stringify(events);
+  assert.doesNotMatch(serialized, /PRIVATE_ARGUMENTS_FIXTURE|UNVERIFIED_DRAFT_FIXTURE/);
+  assert.match(serialized, /PRIVATE_REASONING_FIXTURE/);
+  assert.ok(events.some(event => event.thinking === true && event.progressId), 'reasoning is emitted as thinking updates');
+  assert.ok(events.some(event => /thinking/i.test(event.text || '')), 'a thinking activity label is emitted');
+  assert.ok(events.some(event => /tool check/i.test(event.text || '')));
 });
 
 test('every streamed chunk reports provider activity so idle timeouts can reset', async () => {

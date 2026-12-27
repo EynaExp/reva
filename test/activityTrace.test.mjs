@@ -52,7 +52,7 @@ test('a live trace alternates thinking and engine processes with minimal labels'
 
   assert.equal(trace.state, 'running');
   assert.equal(trace.title, 'AI thinking');
-  assert.equal(trace.detail, '');
+  assert.equal(trace.detail, 'Working toward your goal — step 2');
   assert.equal(trace.headerState, 'running');
   assert.equal(trace.stepCount, 3);
   assert.equal(trace.toolCount, 1);
