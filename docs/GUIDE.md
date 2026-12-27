@@ -799,7 +799,7 @@ admin raises the limit. Deleting a session removes its containers and volume.
 
 - assign per-user policies:
   - `inherit` — global model, locked
-  - `forced` — one specific model, locked to that user
+  - `forced` — one specific model, locked to that user unless **own key** is enabled
   - `allowed` — user picks from a checklist of models already added under **AI models**
   - `own key` — enabled by default for regular users; lets that user supply a custom endpoint/key from **My model provider**. Uncheck it to disable personal providers for that account.
 

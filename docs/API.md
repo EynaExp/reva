@@ -145,8 +145,12 @@ Stopped sandboxes resume automatically, subject to the online cap.
 
 `llmConfig: { model: "assigned-model-id" }` requests a model. Use
 `GET /api/llm/config` or `/api/auth/me` to inspect assigned models. Forced and
-inherited policies remain enforced; tokens cannot bypass them. Users permitted
-to save a personal provider can use `llmConfig: { usePersonalProvider: true }`.
+inherited policies remain enforced unless the account policy allows a personal
+provider (`allowOwnKey: true`); tokens cannot bypass that check. Permitted users
+can select their saved personal provider with
+`llmConfig: { usePersonalProvider: true }`, including when the account is on a
+forced model; uncheck **own key** to lock the account strictly to the forced
+model.
 Omitting `llmConfig` uses the account/workspace configuration. Stored model IDs
 route through the configured AI server and its saved credentials.
 

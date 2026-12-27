@@ -4059,6 +4059,9 @@ async function openPersonalModelSettings() {
   els.personalModelStatus.classList.add('hidden');
   els.personalModelChoices.classList.add('hidden');
   if (state.user?.role !== 'admin') await loadPersonalLlm();
+  // An expired session triggers showLogin() inside api(); never paint a dead
+  // disabled provider dialog over the sign-in screen.
+  if (!state.user) return;
   const profile = state.personalLlm || {};
   const canUse = Boolean(profile.allowed);
   els.personalModelPermission.textContent = canUse

@@ -20,6 +20,8 @@ const user = addUser({ username: 'api-test-user', password: 'test-only-password'
 const userCookie = `reva_session=${createSession(user.id)}; reva_csrf=test-csrf`;
 const modelUser = addUser({ username: 'api-model-user', password: 'test-only-password', role: 'user', policy: { mode: 'allowed', allowedModels: ['primary', 'secondary'], allowOwnKey: true } });
 const modelUserCookie = `reva_session=${createSession(modelUser.id)}; reva_csrf=test-csrf`;
+const forcedModelUser = addUser({ username: 'api-forced-model-user', password: 'test-only-password', role: 'user', policy: { mode: 'forced', model: 'primary', allowOwnKey: true } });
+const forcedModelUserCookie = `reva_session=${createSession(forcedModelUser.id)}; reva_csrf=test-csrf`;
 const listener = app.listen(0, '127.0.0.1');
 await new Promise(resolve => listener.once('listening', resolve));
 const base = `http://127.0.0.1:${listener.address().port}`;
@@ -280,6 +282,39 @@ test('regular users can choose assigned models and save/use their own provider w
   assert.equal(result.body.model, 'personal-model');
   assert.ok(providerRequests.some(request => request.model === 'personal-model'), 'the selected personal model reaches the provider');
   assert.equal((await api('/api/admin/settings', 'GET', undefined, modelUserCookie)).status, 403);
+});
+
+test('a forced policy still uses a personal provider when own-key access is allowed', async () => {
+  const profile = {
+    provider: 'custom',
+    baseUrl: `http://127.0.0.1:${upstream.address().port}/v1`,
+    model: 'personal-model',
+    apiKey: 'personal-secret',
+  };
+  process.env.REVA_PERSONAL_LLM_ALLOWED_ORIGINS = new URL(profile.baseUrl).origin;
+  const config = await api('/api/llm/config', 'GET', undefined, forcedModelUserCookie);
+  assert.equal(config.body.model, 'primary');
+  assert.equal(config.body.locked, true);
+  assert.equal(config.body.canUseOwnKey, true);
+  const { effectiveModelFor } = await import('../server/auth.js');
+  assert.equal(
+    effectiveModelFor(forcedModelUser, { usePersonalProvider: true }, { model: 'base-model' }).model,
+    'primary',
+    'usePersonalProvider without a personal endpoint cannot bypass a forced policy',
+  );
+  assert.equal((await api('/api/account/llm', 'PUT', profile, forcedModelUserCookie)).status, 200);
+
+  const s = fixture('forced-personal-provider-test', forcedModelUser.id);
+  s.availableTools = [{ name: 'fixture_tool' }];
+  s.mcp.callTool = async () => ({ text: 'forced personal evidence' });
+  const before = providerRequests.length;
+  const started = await api(`/api/sessions/${s.id}/ask/async`, 'POST', { question: 'Use my provider despite forced policy', llmConfig: { usePersonalProvider: true } }, forcedModelUserCookie);
+  assert.equal(started.status, 202);
+  await jobManager.get(s, started.body.jobId).done;
+  const result = await api(`/api/sessions/${s.id}/jobs/${started.body.jobId}`, 'GET', undefined, forcedModelUserCookie);
+  assert.equal(result.body.model, 'personal-model');
+  assert.ok(providerRequests.slice(before).some(request => request.model === 'personal-model'), 'the personal model reaches the provider even under a forced policy');
+  assert.ok(!providerRequests.slice(before).some(request => request.model === 'primary'), 'the forced model must not be sent to the personal endpoint');
 });
 
 test('model selection routes probes and chat to the stored Responses server', async t => {

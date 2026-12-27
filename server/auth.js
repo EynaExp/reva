@@ -905,7 +905,9 @@ export function effectiveModelFor(user, clientConfig = {}, serverDefault = {}) {
 
   const policy = normalizePolicy(user?.policy);
   const allowed = policy.allowedModels;
-  const personalProvider = clientConfig?.personalProvider === true && policy.allowOwnKey;
+  // Require an actual personal endpoint/model so `usePersonalProvider` alone
+  // cannot bypass a forced or inherited model policy.
+  const personalProvider = clientConfig?.personalProvider === true && policy.allowOwnKey && Boolean(clientConfig.baseUrl && clientConfig.model);
 
   if (policy.mode === 'allowed') {
     const requested = clientConfig?.model;
@@ -929,7 +931,11 @@ export function effectiveModelFor(user, clientConfig = {}, serverDefault = {}) {
     };
   }
 
-  if (personalProvider && policy.mode !== 'forced') {
+  // An administrator allowing a personal provider is an explicit exception to
+  // the account model policy, including forced models. Otherwise "My model
+  // provider" would save successfully but chat would keep using the forced
+  // model (and send that model ID to the personal endpoint).
+  if (personalProvider) {
     return { config: merged, locked: false, allowedModels: allowed, model: merged.model || '' };
   }
 
