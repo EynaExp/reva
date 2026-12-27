@@ -134,11 +134,16 @@ if (presetNameMigration.changed) {
 if (seededSkillsChanged) writeJson(SETTINGS_FILE, settings);
 
 if (!Array.isArray(users) || users.length === 0) {
-  const bootstrapPassword = process.env.ADMIN_PASSWORD || crypto.randomBytes(18).toString('base64url');
+  const bootstrapUsername = String(process.env.REVA_ADMIN_USER || 'admin').trim() || 'admin';
+  if (bootstrapUsername.length > 100) throw new Error('REVA_ADMIN_USER must be at most 100 characters.');
+  const bootstrapPassword = process.env.ADMIN_PASSWORD || process.env.REVA_ADMIN_PASSWORD || crypto.randomBytes(18).toString('base64url');
+  if (process.env.ADMIN_PASSWORD || process.env.REVA_ADMIN_PASSWORD) {
+    validateNewPassword(bootstrapPassword);
+  }
   users = [
     {
       id: crypto.randomUUID(),
-      username: 'admin',
+      username: bootstrapUsername,
       role: 'admin',
       passwordHash: hashPassword(bootstrapPassword),
       createdAt: new Date().toISOString(),
@@ -146,12 +151,12 @@ if (!Array.isArray(users) || users.length === 0) {
     },
   ];
   writeJson(USERS_FILE, users);
-  if (process.env.ADMIN_PASSWORD) {
-    console.log('Created admin user "admin" from ADMIN_PASSWORD — change the password in Settings.');
+  if (process.env.ADMIN_PASSWORD || process.env.REVA_ADMIN_PASSWORD) {
+    console.log(`Created admin user "${bootstrapUsername}" from the supplied admin password — change it after signing in.`);
   } else {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.writeFileSync(BOOTSTRAP_PASSWORD_FILE, `${bootstrapPassword}\n`, { mode: 0o600 });
-    console.log(`Created admin user "admin". Read the one-time bootstrap password from ${BOOTSTRAP_PASSWORD_FILE} and change it in Settings.`);
+    console.log(`Created admin user "${bootstrapUsername}". Read the one-time bootstrap password from ${BOOTSTRAP_PASSWORD_FILE} and change it in Settings.`);
   }
 }
 
@@ -248,11 +253,12 @@ export function getToken(req) {
     const [name, ...rest] = part.trim().split('=');
     if (name === COOKIE_NAME) return rest.join('=');
   }
-  return null;
+  // Native clients send their session token as Authorization: Bearer.
+  const bearer = /^Bearer\s+([a-f0-9]{64})$/i.exec(req.headers.authorization || '');
+  return bearer ? bearer[1] : null;
 }
 
-export function getSessionUser(req) {
-  const token = getToken(req);
+function userForSessionToken(token) {
   if (!token) return null;
   const session = sessions.get(token);
   if (!session || session.expiresAt < Date.now()) {
@@ -262,6 +268,10 @@ export function getSessionUser(req) {
   return findById(session.userId) || null;
 }
 
+export function getSessionUser(req) {
+  return userForSessionToken(getToken(req));
+}
+
 export function authMiddleware(req, res, next) {
   // An explicit Authorization header must never fall back to a browser cookie.
   if (req.headers.authorization !== undefined) {
@@ -269,11 +279,26 @@ export function authMiddleware(req, res, next) {
     const hash = match && crypto.createHash('sha256').update(match[1]).digest('hex');
     const now = Date.now();
     const user = hash && users.find((u) => (u.apiTokens || []).some((t) => t.hash === hash && Date.parse(t.expiresAt) > now));
-    if (!user) return res.status(401).json({ error: 'Invalid or expired API token' });
-    req.user = user;
-    req.authType = 'bearer';
-    res.setHeader('Cache-Control', 'no-store');
-    return next();
+    if (user) {
+      req.user = user;
+      req.authType = 'bearer';
+      req.authMethod = 'api-token';
+      res.setHeader('Cache-Control', 'no-store');
+      return next();
+    }
+    // Native REVA clients sign in with a short-lived session token instead of
+    // a browser cookie. Keep it out of the cookie path so CSRF still protects
+    // browser sessions.
+    const token = /^Bearer\s+([a-f0-9]{64})$/i.exec(req.headers.authorization)?.[1];
+    const sessionUser = userForSessionToken(token);
+    if (sessionUser) {
+      req.user = sessionUser;
+      req.authType = 'bearer';
+      req.authMethod = 'client-session';
+      res.setHeader('Cache-Control', 'no-store');
+      return next();
+    }
+    return res.status(401).json({ error: 'Invalid or expired API token' });
   }
   const user = getSessionUser(req);
   if (!user) return res.status(401).json({ error: 'Authentication required' });

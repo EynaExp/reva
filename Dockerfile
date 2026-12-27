@@ -29,4 +29,4 @@ COPY --from=assets /build/public/vendor ./public/vendor
 ENV PORT=3000
 EXPOSE 3000
 
-CMD ["node", "server/index.js"]
+CMD ["node", "bin/reva.js", "web"]

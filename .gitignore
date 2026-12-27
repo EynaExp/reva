@@ -1,4 +1,6 @@
 node_modules/
+/client/target/
+/dist/
 /data/
 config.local.json
 .env

@@ -1,0 +1,20 @@
+[package]
+name = "reva-client"
+version = "1.1.0"
+edition = "2021"
+description = "Native desktop shell for REVA team servers"
+license = "MIT"
+
+[[bin]]
+name = "reva-client"
+path = "src/main.rs"
+
+[dependencies]
+libloading = "0.8"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

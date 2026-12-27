@@ -4,8 +4,15 @@
   "description": "REVA - per-file Docker sandbox + REA MCP reverse engineering with an AI analyst",
   "type": "module",
   "main": "server/index.js",
+  "bin": {
+    "reva": "bin/reva.js"
+  },
   "scripts": {
-    "start": "node server/index.js",
+    "start": "node bin/reva.js web",
+    "client:build": "cargo build --manifest-path client/Cargo.toml --release",
+    "client:dev": "cargo run --manifest-path client/Cargo.toml --",
+    "client:test": "cargo test --manifest-path client/Cargo.toml",
+    "package:linux": "bash scripts/package-linux.sh",
     "build:css": "tailwindcss -i ./styles/tailwind.css -o ./public/vendor/tailwind.css --minify",
     "build:assets": "npm run build:css && node scripts/build-vendor.mjs",
     "build:zword": "node scripts/build-zword.mjs",

@@ -128,6 +128,44 @@ npm start        # builds reva-sandbox and reva-mcp images on first run
 
 `npm run build:images` rebuilds both images manually.
 
+### Run modes and desktop client
+
+The single app has three entry points through `bin/reva.js`:
+
+```bash
+node bin/reva.js web        # web interface + team server (default, same as npm start)
+node bin/reva.js server     # team server for browsers and desktop clients
+npm run client:build        # build the native client from a checkout
+node bin/reva.js client     # native desktop shell
+```
+
+`web` and `server` share the same API and web UI, so the native client works against
+either one. On first start the CLI asks for an admin password on a TTY (or uses
+`ADMIN_PASSWORD` / `--admin-password`; `REVA_ADMIN_USER` / `--admin-user` chooses the
+username). Use `--host`, `--port`, `--data-dir`, and optionally
+`--tls-cert`/`--tls-key` for HTTPS. Binding a non-loopback address without TLS prints
+a warning.
+
+`node bin/reva.js client` launches a small GTK 3 window using the system
+WebKit2GTK 4.0/4.1 runtime. It asks for the server address first (or accepts
+`--server http://host:3000`), then shows the server's exact REVA web interface in the
+native window, including the normal sign-in screen, workspace, Inspector and admin
+panel. The client stores only the last server address under
+`$XDG_CONFIG_HOME/reva-client/server`; login cookies live in WebKit's cookie store.
+Downloads from the web UI are saved to `~/Downloads`.
+
+To build a Linux installer that includes the Node app, server CLI and native
+`reva-client` binary (plus a desktop entry), run:
+
+```bash
+npm run package:linux
+```
+
+This writes `dist/reva-<version>-linux-<arch>.tar.gz` (with an `install.sh`) and,
+when `dpkg-deb` is available, `dist/reva_<version>_<arch>.deb`. The Rust client
+builds without WebKit/GTK development headers because it loads the desktop
+libraries at runtime; end users need GTK 3 and WebKit2GTK 4.0/4.1 installed.
+
 ### Zword and REA
 
 Build the optional Zword engine with `npm run build:zword`, then restart REVA.

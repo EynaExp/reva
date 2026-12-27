@@ -43,6 +43,13 @@ This notation lists field names; actual responses contain their values.
 | DELETE | `/api/account/tokens/:tokenId` | 200 `{ revoked: true }`; own tokens only, including the calling token |
 | GET | `/api/docs` | This document as Markdown; authentication required |
 
+`GET /api/server/info` is public and reports `{ name, version, mode, web, clientLogin, captcha }`.
+For lightweight native clients that do not embed the web UI, `POST /api/auth/client/login`
+with `{ username, password, captchaId?, captcha? }` returns `{ token, user }` without setting
+a cookie. The 64-hex token is sent as `Authorization: Bearer <token>` like an API token, is
+invalidated by logout, and cannot create long-lived API tokens. When captcha is enabled, fetch
+a challenge from `GET /api/auth/captcha` first and pass its `id` and text.
+
 ## Upload and create a session
 
 `POST /api/sessions` accepts multipart `file` (one file) or repeated `files`

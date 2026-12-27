@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
+import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,6 +63,8 @@ const MAX_SESSION_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_UPLOAD_FILES = Number(process.env.REVA_MAX_UPLOAD_FILES) || 1000;
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '127.0.0.1';
+const MODE = process.env.REVA_MODE === 'server' ? 'server' : 'web';
+const APP_VERSION = JSON.parse(readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8')).version;
 
 function loadLocalConfig() {
   try {
@@ -418,7 +422,19 @@ async function suspendSession(session) {
 // ---------- Public ----------
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, activeSessions: sessions.size });
+  res.json({ ok: true, activeSessions: sessions.size, version: APP_VERSION, mode: MODE });
+});
+
+app.get('/api/server/info', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    name: 'REVA',
+    version: APP_VERSION,
+    mode: MODE,
+    web: true,
+    clientLogin: true,
+    captcha: captchaEnabled(),
+  });
 });
 
 app.get('/api/update/status', (_req, res) => {
@@ -456,6 +472,25 @@ app.post('/api/auth/login', (req, res) => {
   res.cookie(CSRF_COOKIE, csrfToken, { httpOnly: false, sameSite: 'lax', secure: process.env.NODE_ENV === 'production' || process.env.REVA_FORCE_SECURE_COOKIES === '1', path: '/' });
   audit(result.user.username, 'login', '/api/auth/login', 200);
   res.json({ user: publicUser(result.user), csrfToken });
+});
+
+// Native clients authenticate with username/password and receive a session
+// token they send as Authorization: Bearer. No browser cookie is issued.
+app.post('/api/auth/client/login', (req, res) => {
+  const { username, password, captchaId, captcha } = req.body || {};
+  if (captchaEnabled() && !verifyCaptcha(captchaId, captcha)) {
+    audit(username || 'anonymous', 'captcha_denied', '/api/auth/client/login', 401);
+    return res.status(401).json({ error: 'Captcha is incorrect or expired.', code: 'CAPTCHA_INVALID' });
+  }
+  const result = authenticate(username, password, req.ip || req.socket.remoteAddress || '');
+  if (result.error) {
+    audit(username || 'anonymous', 'client_login_failed', '/api/auth/client/login', 401);
+    return res.status(401).json({ error: result.error });
+  }
+  const token = createSession(result.user.id);
+  audit(result.user.username, 'client_login', '/api/auth/client/login', 200);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ token, user: publicUser(result.user) });
 });
 
 // All remaining /api routes require a logged-in user.
@@ -1029,6 +1064,7 @@ app.get('/api/sessions', async (req, res) => {
     createdAt: s.createdAt,
     updatedAt: s.updatedAt || s.createdAt,
     ownerId: s.ownerId,
+    busy: Boolean(s.busy),
     sandbox: s.container?.sandbox,
     mcpContainer: s.container?.mcp,
     status: await sandboxStatus(s.container),
@@ -2197,26 +2233,70 @@ async function restoreSessions() {
 
 export { app, sessions, jobManager };
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
-    await cleanupAll();
-    process.exit(0);
-  });
+export async function startRevaServer({
+  host = HOST,
+  port = PORT,
+  tlsCert = process.env.REVA_TLS_CERT,
+  tlsKey = process.env.REVA_TLS_KEY,
+} = {}) {
+  const info = await ensureImages();
+  console.log(`Images ready: ${info.sandboxImage} + ${info.mcpImage}`);
+  await restoreSessions();
+  await startEgressProxy();
+  startUpdateScheduler();
+  if (idleTimer) clearInterval(idleTimer);
   idleTimer = setInterval(() => {
     stopIdleSessions().catch(err => console.error('Idle sandbox cleanup failed:', err.message));
   }, 30_000);
-  ensureImages()
-  .then(async (info) => {
-    console.log(`Images ready: ${info.sandboxImage} + ${info.mcpImage}`);
-    await restoreSessions();
-    await startEgressProxy();
-    startUpdateScheduler();
-    app.listen(PORT, HOST, () => {
-      console.log(`REVA server listening on http://${HOST}:${PORT}`);
+
+  let server;
+  let scheme = 'http';
+  if (tlsCert || tlsKey) {
+    if (!tlsCert || !tlsKey) throw new Error('Both --tls-cert and --tls-key are required for HTTPS.');
+    scheme = 'https';
+    server = https.createServer({ cert: readFileSync(tlsCert), key: readFileSync(tlsKey) }, app);
+  } else {
+    server = http.createServer(app);
+  }
+
+  await new Promise((resolve, reject) => {
+    const onError = (err) => reject(err);
+    server.once('error', onError);
+    server.listen(port, host, () => {
+      server.off('error', onError);
+      resolve();
     });
-  })
-  .catch((err) => {
-    console.error('Failed to prepare sandbox images:', err);
-    process.exit(1);
   });
+
+  const address = server.address();
+  const actualPort = address && typeof address === 'object' ? address.port : port;
+  const displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  const url = `${scheme}://${displayHost}:${actualPort}`;
+  console.log(`REVA ${MODE} server listening on ${url} (team server API enabled)`);
+  return { server, url, host, port: actualPort, scheme, mode: MODE };
+}
+
+export async function stopRevaServer(runtime) {
+  if (idleTimer) {
+    clearInterval(idleTimer);
+    idleTimer = null;
+  }
+  await cleanupAll();
+  if (runtime?.server) {
+    await new Promise((resolve) => runtime.server.close(resolve));
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  let runtime;
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
+    await stopRevaServer(runtime).catch(() => {});
+    process.exit(0);
+  });
+  startRevaServer()
+    .then((started) => { runtime = started; })
+    .catch((err) => {
+      console.error('Failed to start REVA:', err.message || err);
+      process.exit(1);
+    });
 }

@@ -11,3 +11,6 @@ config.local.json
 .git/
 .DS_Store
 public/*.map
+client/target/
+dist/
+data/

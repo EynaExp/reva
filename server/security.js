@@ -62,7 +62,7 @@ const LIMITS = [
   { pattern: /\/jobs\//, max: 600, windowMs: 60_000 },
   { pattern: /\/(?:ask(?:\/async)?|inspect\/assist)\/?$/i, max: 30, windowMs: 60_000 },
   { pattern: /\/sessions$/, max: 20, windowMs: 60_000 },
-  { pattern: /\/auth\/(login|captcha)$/, max: 30, windowMs: 60_000 },
+  { pattern: /\/auth\/(login|client\/login|captcha)$/, max: 30, windowMs: 60_000 },
   { pattern: /.*/, max: 300, windowMs: 60_000 },
 ];
 

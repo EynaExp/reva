@@ -122,6 +122,21 @@ docker compose exec -T reva cat /app/data/bootstrap-admin-password
 
 Add an AI provider under **Admin panel → AI models** to enable the conversational analyst. Without one, REVA still runs local REA analysis and deterministic tool routing.
 
+## Run modes
+
+REVA is one installable app with three modes:
+
+```bash
+npm start                    # reva web: web interface + team server
+node bin/reva.js server      # team server for browsers and desktop clients
+npm run client:build         # build the native client from a checkout
+node bin/reva.js client      # native REVA Client window
+```
+
+The native client opens a lightweight desktop window that displays the exact REVA web interface served by the team server. On first launch enter the server address (or pass `--server`); the usual REVA sign-in screen handles username and password. It needs GTK 3 and WebKit2GTK 4.0/4.1 at runtime.
+
+`reva web` and `reva server` create the first admin account before accepting logins (interactive on a TTY, or via `--admin-password` / `ADMIN_PASSWORD`), and both serve the team API and web UI. Build a Linux package containing the server, CLI and native client with `npm run package:linux`; it writes both a tarball and a `.deb` installer to `dist/`.
+
 ## Documentation
 
 - [Full guide](docs/GUIDE.md)
