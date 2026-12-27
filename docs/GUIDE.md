@@ -135,6 +135,9 @@ The single app has three entry points through `bin/reva.js`:
 ```bash
 node bin/reva.js web        # web interface + team server (default, same as npm start)
 node bin/reva.js server     # team server for browsers and desktop clients
+node bin/reva.js server start --port 3001 --data-dir /opt/reva/data
+node bin/reva.js server status
+node bin/reva.js server stop
 npm run client:build        # build the native client from a checkout
 node bin/reva.js client     # native desktop shell
 ```
@@ -147,6 +150,30 @@ username). Use `--host`, `--port`, `--data-dir`, and optionally
 a warning. Team data defaults to `<app>/data` when writable (checkout, Docker and
 tarball installs) and to `$XDG_DATA_HOME/reva` / `~/.local/share/reva` when the app
 prefix is read-only (system `.deb` installs).
+
+`server` without an action runs in the foreground as before. `server start` launches
+the same team server detached in the background and prints its ready summary:
+
+```text
+REVA server mode is ready.
+  Service ID:  3f2a1b4c
+  Team server: http://127.0.0.1:3001
+  Data:        /opt/reva/data
+  Accounts:    existing team accounts
+  Log:         /root/.local/state/reva/services/3f2a1b4c.log
+```
+
+`server start` accepts the same `--host`, `--port`, `--data-dir`, `--tls-cert`,
+`--tls-key`, `--admin-user` and `--admin-password` options as the foreground mode,
+plus `--id <id>` to choose a service id (otherwise a short id is generated).
+`server status` lists every running background server with its id, PID, address,
+data directory, account state and log path; pass an id to show one service.
+`server stop [id]` stops the service with that id, or the single running service
+when no id is given. When several are running, stop requires an id. State and log
+files live under `$XDG_STATE_HOME/reva/services` / `~/.local/state/reva/services`
+(or `%LOCALAPPDATA%\reva\services` on Windows) and can be overridden with
+`REVA_SERVER_STATE_DIR`. Only services started with `server start` are managed this
+way; `reva web` and foreground `reva server` stay in the terminal.
 
 `node bin/reva.js client` launches a thin native window that connects to the same
 team server and displays its exact REVA web interface (workspace, Inspector and

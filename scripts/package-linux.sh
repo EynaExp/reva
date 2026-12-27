@@ -49,7 +49,7 @@ mkdir -p "$STAGE/bin" "$STAGE/cli" "$STAGE/server" "$STAGE/public" "$STAGE/docs"
 cp bin/reva.js bin/rea "$STAGE/bin/"
 cp client/target/release/reva-client "$STAGE/bin/reva-client"
 chmod 755 "$STAGE/bin/reva.js" "$STAGE/bin/rea" "$STAGE/bin/reva-client"
-cp cli/reva.js "$STAGE/cli/reva.js"
+cp cli/reva.js cli/serverService.js "$STAGE/cli/"
 cp -R server/. "$STAGE/server/"
 cp -R public/. "$STAGE/public/"
 find "$STAGE/public" -name '*.map' -delete

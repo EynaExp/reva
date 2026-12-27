@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { spawnSync } from 'node:child_process';
+import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -17,6 +18,7 @@ process.env.REVA_ADMIN_USER = 'teamroot';
 const { app } = await import('../server/index.js');
 const auth = await import('../server/auth.js');
 const cli = await import('../cli/reva.js');
+const serverService = await import('../cli/serverService.js');
 const listener = app.listen(0, '127.0.0.1');
 await new Promise((resolve) => listener.once('listening', resolve));
 const base = `http://127.0.0.1:${listener.address().port}`;
@@ -305,9 +307,26 @@ test('CLI argument parsing covers web, server and client modes', () => {
   assert.equal(cli.parseArgs([]).command, 'web');
   const server = cli.parseArgs(['server', '--host', '0.0.0.0', '--port', '8080', '--data-dir', '/tmp/reva-data']);
   assert.equal(server.command, 'server');
+  assert.equal(server.action, 'run');
   assert.equal(server.host, '0.0.0.0');
   assert.equal(server.port, 8080);
   assert.equal(server.dataDir, '/tmp/reva-data');
+
+  const serviceStart = cli.parseArgs(['server', 'start', '--id', 'team', '--port', '3001']);
+  assert.equal(serviceStart.action, 'start');
+  assert.equal(serviceStart.serviceId, 'team');
+  assert.equal(serviceStart.port, 3001);
+  const serviceStatus = cli.parseArgs(['server', 'status']);
+  assert.equal(serviceStatus.action, 'status');
+  const serviceStop = cli.parseArgs(['server', 'stop', 'team']);
+  assert.equal(serviceStop.action, 'stop');
+  assert.equal(serviceStop.serviceId, 'team');
+  assert.equal(cli.parseArgs(['server', '--id', 'team', 'status']).serviceId, 'team');
+  assert.throws(() => cli.parseArgs(['server', 'status', '--port', '3001']), /cannot be used with server status/);
+  assert.equal(cli.parseArgs(['server', 'stop']).action, 'stop');
+  assert.throws(() => cli.parseArgs(['server', 'start', '--id', '..bad']), /Service id/);
+  assert.throws(() => cli.parseArgs(['server', '--id', 'team']), /server start/);
+  assert.throws(() => cli.parseArgs(['server', 'start', 'team']), /Unexpected argument: team/);
 
   const web = cli.parseArgs(['web', '--port=3555', '--tls-cert', 'cert.pem', '--tls-key', 'key.pem']);
   assert.equal(web.command, 'web');
@@ -496,6 +515,162 @@ test('default data directory falls back when the app prefix is not writable', ()
     );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('background server state paths follow platform conventions and prune stale records', () => {
+  assert.equal(
+    serverService.serviceStateDir({ env: { REVA_SERVER_STATE_DIR: '/tmp/reva-service-state' }, platform: 'linux' }),
+    path.resolve('/tmp/reva-service-state')
+  );
+  assert.equal(
+    serverService.serviceStateDir({ env: { HOME: '/home/alice' }, platform: 'linux' }),
+    path.join('/home/alice', '.local', 'state', 'reva', 'services')
+  );
+  assert.equal(
+    serverService.serviceStateDir({ env: { XDG_STATE_HOME: '/var/state' }, platform: 'linux' }),
+    path.join('/var/state', 'reva', 'services')
+  );
+  assert.equal(
+    serverService.serviceStateDir({ env: { LOCALAPPDATA: '/appdata' }, platform: 'win32' }),
+    path.join('/appdata', 'reva', 'services')
+  );
+  assert.equal(
+    serverService.serviceStateDir({ env: { USERPROFILE: '/Users/alice' }, platform: 'win32' }),
+    path.join('/Users/alice', 'AppData', 'Local', 'reva', 'services')
+  );
+
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reva-service-stale-'));
+  try {
+    fs.writeFileSync(
+      path.join(stateDir, 'stale.json'),
+      JSON.stringify({
+        id: 'stale',
+        pid: 999999,
+        url: 'http://127.0.0.1:3998',
+        dataDir: '/tmp/does-not-exist',
+      })
+    );
+    const env = { REVA_SERVER_STATE_DIR: stateDir };
+    assert.deepEqual(serverService.listManagedServices({ env, platform: 'linux' }), []);
+    assert.equal(fs.existsSync(path.join(stateDir, 'stale.json')), false);
+
+    const missing = { text: '', write(chunk) { this.text += chunk; } };
+    assert.equal(cli.showTeamServiceStatus({}, { env, stdout: missing }), 0);
+    assert.match(missing.text, /No REVA team server services are running/);
+  } finally {
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+async function freeTcpPort() {
+  const probe = net.createServer();
+  await new Promise((resolve, reject) => {
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', resolve);
+  });
+  const port = probe.address().port;
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
+
+async function runCliCaptured(argv, env) {
+  const stdout = { text: '', write(chunk) { this.text += chunk; } };
+  const stderr = { text: '', write(chunk) { this.text += chunk; } };
+  const code = await cli.main(argv, { env, stdout, stderr });
+  return { code, stdout: stdout.text, stderr: stderr.text };
+}
+
+test('server start runs in the background, reports its id and stops by id', async () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'reva-service-lifecycle-'));
+  const dataDir = path.join(tempRoot, 'data');
+  const stateDir = path.join(tempRoot, 'services');
+  const binDir = path.join(tempRoot, 'bin');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.copyFileSync(path.join(dir, 'users.json'), path.join(dataDir, 'users.json'));
+  const fakeDocker = path.join(binDir, 'docker');
+  fs.writeFileSync(fakeDocker, '#!/bin/sh\nexit 0\n');
+  fs.chmodSync(fakeDocker, 0o755);
+
+  const port = await freeTcpPort();
+  const env = {
+    ...process.env,
+    HOME: tempRoot,
+    XDG_CONFIG_HOME: path.join(tempRoot, 'config'),
+    XDG_STATE_HOME: path.join(tempRoot, 'state'),
+    PATH: `${binDir}${path.delimiter}${process.env.PATH || ''}`,
+    REVA_SERVER_STATE_DIR: stateDir,
+    REVA_ZWORD_ENABLED: '0',
+  };
+  delete env.REVA_DATA_DIR;
+  delete env.REVA_ADMIN_USER;
+  delete env.ADMIN_PASSWORD;
+  delete env.REVA_ADMIN_PASSWORD;
+  const stateFile = path.join(stateDir, 'teamsvc.json');
+
+  try {
+    const start = spawnSync(
+      process.execPath,
+      [path.join(root, 'bin', 'reva.js'), 'server', 'start', '--port', String(port), '--data-dir', dataDir, '--id', 'teamsvc'],
+      { cwd: root, env, encoding: 'utf8', timeout: 30_000 }
+    );
+    assert.equal(start.status, 0, `${start.stdout}\n${start.stderr}`);
+    assert.match(start.stdout, /REVA server mode is ready\./);
+    assert.match(start.stdout, /Service ID:\s+teamsvc/);
+    assert.ok(start.stdout.includes(`Team server: http://127.0.0.1:${port}`));
+    assert.ok(start.stdout.includes(`Data:        ${dataDir}`));
+    assert.match(start.stdout, /Accounts:\s+existing team accounts/);
+
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    assert.equal(state.id, 'teamsvc');
+    assert.equal(state.url, `http://127.0.0.1:${port}`);
+    assert.equal(state.accountsLine.trim(), 'Accounts:    existing team accounts');
+    assert.equal(serverService.isProcessAlive(state.pid), true);
+
+    const status = await runCliCaptured(['server', 'status'], env);
+    assert.equal(status.code, 0, status.stderr);
+    assert.match(status.stdout, /Service ID:\s+teamsvc/);
+    assert.match(status.stdout, new RegExp(`Status:\\s+running \\(PID ${state.pid}\\)`));
+    assert.ok(status.stdout.includes(`Team server: http://127.0.0.1:${port}`));
+    assert.match(status.stdout, /Accounts:\s+existing team accounts/);
+
+    const selected = await runCliCaptured(['server', 'status', 'teamsvc'], env);
+    assert.equal(selected.code, 0, selected.stderr);
+    assert.match(selected.stdout, /Service ID:\s+teamsvc/);
+
+    const duplicate = await runCliCaptured(
+      ['server', 'start', '--id', 'teamsvc', '--port', String(port), '--data-dir', dataDir],
+      env
+    );
+    assert.equal(duplicate.code, 1);
+    assert.match(duplicate.stderr, /already running/);
+
+    const stop = await runCliCaptured(['server', 'stop', 'teamsvc'], env);
+    assert.equal(stop.code, 0, stop.stderr);
+    assert.match(stop.stdout, /REVA team server stopped\./);
+    assert.match(stop.stdout, /Service ID:\s+teamsvc/);
+    assert.equal(fs.existsSync(stateFile), false);
+    assert.equal(serverService.isProcessAlive(state.pid), false);
+
+    const empty = await runCliCaptured(['server', 'status'], env);
+    assert.equal(empty.code, 0, empty.stderr);
+    assert.match(empty.stdout, /No REVA team server services are running\./);
+
+    const missing = await runCliCaptured(['server', 'stop', 'teamsvc'], env);
+    assert.equal(missing.code, 1);
+    assert.match(missing.stderr, /not running/);
+  } finally {
+    try {
+      const leftover = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+      if (leftover?.pid) {
+        try { process.kill(leftover.pid, 'SIGTERM'); } catch { /* already gone */ }
+      }
+    } catch {
+      // Stopped and cleaned up normally.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });
 
