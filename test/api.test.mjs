@@ -9,9 +9,9 @@ import { pathToFileURL } from 'node:url';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reva-api-test-'));
 process.env.REVA_DATA_DIR = dir;
-const { app, sessions, jobManager } = await import('../server/index.js');
+const { app, sessions, jobManager, resolveAskModel } = await import('../server/index.js');
 const { createSession, listUsers, addUser, setModelFallback } = await import('../server/auth.js');
-const { addServer } = await import('../server/aiServers.js');
+const { addServer, listServers } = await import('../server/aiServers.js');
 const { findRecord } = await import('../server/sessionStore.js');
 const { preserveSessionFiles } = await import('../server/sessionFiles.js');
 const admin = listUsers().find(u => u.role === 'admin');
@@ -376,6 +376,33 @@ test('model selection routes probes and chat to the stored Responses server', as
   assert.ok(requests.slice(1).every(({ body }) =>
     body.model === 'responses-fixture' && body.instructions && Array.isArray(body.input) && !body.messages
   ));
+});
+
+test('an admin request with a removed model falls back to the active server default', async () => {
+  const previousActive = listServers().find((item) => item.active) || null;
+  const created = await api('/api/admin/ai-servers', 'POST', {
+    name: 'Self-heal fixture',
+    provider: 'custom',
+    baseUrl: 'https://self-heal.invalid/v1',
+    defaultModel: 'healed-default',
+    models: ['healed-default'],
+    active: true,
+  });
+  assert.equal(created.status, 201);
+  const serverId = created.body.server.id;
+  try {
+    const removed = resolveAskModel(admin, { model: 'removed-model' });
+    assert.equal(removed.config.model, 'healed-default');
+    assert.equal(removed.config.baseUrl, 'https://self-heal.invalid/v1');
+
+    const known = resolveAskModel(admin, { model: 'healed-default' });
+    assert.equal(known.config.model, 'healed-default');
+  } finally {
+    assert.equal((await api(`/api/admin/ai-servers/${serverId}`, 'DELETE')).status, 200);
+    if (previousActive) {
+      assert.equal((await api(`/api/admin/ai-servers/${previousActive.id}/activate`, 'POST')).status, 200);
+    }
+  }
 });
 
 test('a stored Responses server sends its configured User-Agent and REVA is the default when unset', async t => {
@@ -918,6 +945,7 @@ test('a provider can detect its models and add them to the unified catalogue onc
   assert.equal(first.status, 200);
   assert.deepEqual(first.body.models, ['detected-a', 'detected-b']);
   assert.equal(first.body.added, 2);
+  assert.equal(first.body.server.defaultModel, 'detected-a', 'a stale default is replaced by a detected model');
   assert.ok(first.body.server.models.includes('keep-model'));
   assert.ok(first.body.server.models.includes('detected-a'));
   assert.ok(first.body.server.models.includes('detected-b'));

@@ -897,9 +897,15 @@ app.post('/api/admin/ai-servers/:id/detect-models', adminOnly, async (req, res) 
       changes.models = merged;
       changed = true;
     }
-    if (!current.defaultModel && merged.length) {
-      changes.defaultModel = merged[0];
-      changed = true;
+    // Repair a default model the provider no longer reports (renamed or
+    // retired). Otherwise chat keeps sending the removed model ID and fails
+    // even after a successful Detect models.
+    if (!current.defaultModel || (models.length && !models.includes(current.defaultModel))) {
+      const replacement = models[0] || merged.find((model) => model !== current.defaultModel) || '';
+      if (replacement && replacement !== current.defaultModel) {
+        changes.defaultModel = replacement;
+        changed = true;
+      }
     }
     if (changed) updateServer(server.id, changes);
     if (added || changed) applyModelDefaults();
@@ -2111,7 +2117,7 @@ app.use((err, _req, res, next) => {
   res.status(500).json({ error: 'Internal server error' });
 });
 
-function resolveAskModel(user, clientConfig) {
+export function resolveAskModel(user, clientConfig) {
   const effective = modelInfoFor(user, clientConfig);
   const canUseOwnEndpoint = user.role === 'admin' || Boolean(user.policy?.allowOwnKey);
   const usingPersonalProvider = user.role !== 'admin' && clientConfig?.usePersonalProvider === true && canUseOwnEndpoint && Boolean(getPersonalLlmConfig(user)?.baseUrl);
@@ -2122,8 +2128,22 @@ function resolveAskModel(user, clientConfig) {
     !(canUseOwnEndpoint && (clientConfig.baseUrl || clientConfig.apiKey)) &&
     effective.model
   ) {
-    Object.assign(config, resolveForModel(effective.model));
-    delete config.serverName;
+    const resolved = resolveForModel(effective.model);
+    const { serverName, serverId, defaultModel, models, ...serverConfig } = resolved;
+    Object.assign(config, serverConfig);
+    // An admin's saved browser override can pin a provider model that the
+    // provider has since renamed or removed. Fall back to the server's current
+    // default instead of sending the dead model ID to the endpoint.
+    if (
+      user.role === 'admin' &&
+      config.model &&
+      defaultModel &&
+      Array.isArray(models) &&
+      models.length &&
+      !models.includes(config.model)
+    ) {
+      config.model = defaultModel;
+    }
   }
 
   // The UI can send its own baseUrl/apiKey (from localStorage), which skips

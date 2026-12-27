@@ -416,6 +416,9 @@ without incompatible tool-continuation items. Other errors are reported unchange
 
 If your provider has no model-list endpoint, enter the model ID manually. Providers with
 other protocols can connect through a gateway that exposes one of the supported APIs.
+**Detect models** also repairs a default model the provider no longer reports: when the
+configured default is missing from the returned list, the first detected model becomes
+the new default so chat does not keep calling a renamed or retired model ID.
 Regular users can select assigned models and save their own endpoint and API type under
 **My model provider**. Personal providers are enabled for regular users by default; an admin
 can disable one account by unchecking **own key** in its policy. REVA stores personal provider keys on the server.

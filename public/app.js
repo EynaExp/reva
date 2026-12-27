@@ -3345,7 +3345,12 @@ async function detectModelsInModal() {
     const existing = els.aiModels.value.split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
     const merged = [...new Set([...existing, ...detected])];
     els.aiModels.value = merged.join('\n');
-    if (!els.aiDefaultModel.value.trim() && detected.length) els.aiDefaultModel.value = detected[0];
+    const currentDefault = els.aiDefaultModel.value.trim();
+    // A provider rename or retirement leaves a dead default behind; select the
+    // first detected model so saving the provider repairs it.
+    if (detected.length && (!currentDefault || !detected.includes(currentDefault))) {
+      els.aiDefaultModel.value = detected[0];
+    }
     const added = merged.length - existing.length;
     setAiDetectStatus(
       detected.length

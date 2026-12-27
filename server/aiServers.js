@@ -148,5 +148,8 @@ export function resolveForModel(model) {
     apiKey: server.apiKey || '',
     userAgent: server.userAgent || '',
     serverName: server.name,
+    serverId: server.id,
+    defaultModel: server.defaultModel || '',
+    models: Array.isArray(server.models) ? [...server.models] : [],
   };
 }
