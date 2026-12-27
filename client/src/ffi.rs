@@ -5,7 +5,7 @@
 // and runs on any desktop that ships them (the same libraries Tauri uses).
 
 use std::ffi::CString;
-use std::os::raw::{c_char, c_float, c_int, c_uint, c_ulong, c_void};
+use std::os::raw::{c_char, c_double, c_float, c_int, c_uint, c_ulong, c_void};
 use std::ptr;
 
 use libloading::Library;
@@ -88,6 +88,7 @@ type WebKitWebViewGetSettings = unsafe extern "C" fn(*mut c_void) -> *mut c_void
 type WebKitWebViewGetTitle = unsafe extern "C" fn(*mut c_void) -> *const c_char;
 type WebKitWebViewRunJavascript =
     unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_void, Option<GAsyncReadyCallback>, *mut c_void);
+type WebKitWebViewSetZoomLevel = unsafe extern "C" fn(*mut c_void, c_double);
 type WebKitSettingsSetBool = unsafe extern "C" fn(*mut c_void, c_int);
 type WebKitDownloadSetDestination = unsafe extern "C" fn(*mut c_void, *const c_char);
 type WebKitNavigationActionGetRequest = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
@@ -181,6 +182,7 @@ pub struct Api {
     pub webkit_web_view_get_settings: WebKitWebViewGetSettings,
     pub webkit_web_view_get_title: WebKitWebViewGetTitle,
     pub webkit_web_view_run_javascript: WebKitWebViewRunJavascript,
+    pub webkit_web_view_set_zoom_level: WebKitWebViewSetZoomLevel,
     pub webkit_settings_set_javascript_can_access_clipboard: WebKitSettingsSetBool,
     pub webkit_settings_set_enable_developer_extras: WebKitSettingsSetBool,
     pub webkit_download_set_destination: WebKitDownloadSetDestination,
@@ -323,6 +325,7 @@ impl Api {
             webkit_web_view_get_settings: "webkit_web_view_get_settings",
             webkit_web_view_get_title: "webkit_web_view_get_title",
             webkit_web_view_run_javascript: "webkit_web_view_run_javascript",
+            webkit_web_view_set_zoom_level: "webkit_web_view_set_zoom_level",
             webkit_settings_set_javascript_can_access_clipboard:
                 "webkit_settings_set_javascript_can_access_clipboard",
             webkit_settings_set_enable_developer_extras:
@@ -415,6 +418,7 @@ impl Api {
             webkit_web_view_get_settings,
             webkit_web_view_get_title,
             webkit_web_view_run_javascript,
+            webkit_web_view_set_zoom_level,
             webkit_settings_set_javascript_can_access_clipboard,
             webkit_settings_set_enable_developer_extras,
             webkit_download_set_destination,

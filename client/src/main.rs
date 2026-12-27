@@ -29,7 +29,23 @@ const DEFAULT_SERVER: &str = "http://127.0.0.1:3000";
 // The desktop client signs in natively, so the web login and captcha view must
 // never be visible inside the client window. showLogin() adds `is-entering` to
 // the login panel whenever the web app falls back to the signed-out state.
-const CLIENT_STYLE_SHEET: &str = "#loginView { display: none !important; }";
+const CLIENT_STYLE_SHEET: &str = r#"#loginView { display: none !important; }
+#userMenu .reva-scale-group { border-top: 1px solid #27272a; margin: 4px 0 0; padding: 4px 0 2px; }
+#userMenu .reva-scale-row { display: flex; align-items: center; gap: 6px; padding: 4px 12px 6px; }
+#userMenu .reva-scale-label { flex: 1; color: #71717a; font-size: 10px; font-weight: 600; letter-spacing: .04em; }
+#userMenu .reva-scale-btn { width: 22px; height: 22px; border: 1px solid #3f3f46; border-radius: 4px; background: transparent; color: #d4d4d8; font-size: 14px; line-height: 1; cursor: pointer; }
+#userMenu .reva-scale-btn:hover { border-color: #71717a; color: #fafafa; }
+#userMenu .reva-scale-value { min-width: 42px; text-align: center; color: #d4d4d8; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+#userMenu .reva-scale-reset { border: 0; background: transparent; color: #71717a; font-size: 10px; cursor: pointer; }
+#userMenu .reva-scale-reset:hover { color: #d4d4d8; }
+html.light #userMenu .reva-scale-group { border-color: #e4e4e7; }
+html.light #userMenu .reva-scale-label { color: #71717a; }
+html.light #userMenu .reva-scale-btn { border-color: #d4d4d8; color: #3f3f46; }
+html.light #userMenu .reva-scale-btn:hover { border-color: #71717a; color: #18181b; }
+html.light #userMenu .reva-scale-value { color: #3f3f46; }
+html.light #userMenu .reva-scale-reset { color: #52525b; }
+html.light #userMenu .reva-scale-reset:hover { color: #18181b; }
+"#;
 
 const LOGIN_WATCH_SCRIPT: &str = r#"(function(){
   if (window.__revaClientLoginWatch) return;
@@ -54,6 +70,117 @@ const LOGIN_WATCH_SCRIPT: &str = r#"(function(){
     }
   };
   observe();
+})();"#;
+
+// Client-only page scale control: a Scale group in the user menu plus
+// Ctrl+plus / Ctrl- / Ctrl+0, wired to the native webview zoom level.
+const CLIENT_SCALE_SCRIPT: &str = r#"(function(){
+  if (window.__revaClientScale) return;
+  window.__revaClientScale = true;
+  var KEY = 'reva_client_scale';
+  var LEVELS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+  var current = 1;
+  try {
+    var saved = parseFloat(window.localStorage.getItem(KEY));
+    if (isFinite(saved) && saved >= 0.5 && saved <= 2) current = saved;
+  } catch (error) {}
+  var clamp = function(value){ return Math.min(2, Math.max(0.5, Math.round(value * 100) / 100)); };
+  var labelText = function(){ return Math.round(current * 100) + '%'; };
+  var send = function(){
+    try {
+      if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function') {
+        window.chrome.webview.postMessage(JSON.stringify({ type: 'zoom', level: current }));
+        return;
+      }
+    } catch (error) {}
+    try {
+      var previous = document.title;
+      document.title = 'REVA_ZOOM:' + current;
+      setTimeout(function(){ if (document.title.indexOf('REVA_ZOOM:') === 0) document.title = previous; }, 0);
+    } catch (error) {}
+  };
+  var refresh = function(){
+    var value = document.querySelector('.reva-scale-value');
+    if (value) value.textContent = labelText();
+  };
+  var set = function(value){
+    current = clamp(value);
+    try { window.localStorage.setItem(KEY, String(current)); } catch (error) {}
+    send();
+    refresh();
+  };
+  var step = function(direction){
+    var next = current;
+    if (direction > 0) {
+      for (var i = 0; i < LEVELS.length; i++) {
+        if (LEVELS[i] > current + 0.001) { next = LEVELS[i]; break; }
+      }
+      if (next === current) next = LEVELS[LEVELS.length - 1];
+    } else {
+      for (var j = LEVELS.length - 1; j >= 0; j--) {
+        if (LEVELS[j] < current - 0.001) { next = LEVELS[j]; break; }
+      }
+      if (next === current) next = LEVELS[0];
+    }
+    set(next);
+  };
+  var install = function(){
+    var menu = document.getElementById('userMenu');
+    if (!menu || menu.querySelector('.reva-scale-group')) return;
+    var group = document.createElement('div');
+    group.className = 'reva-scale-group';
+    var heading = document.createElement('div');
+    heading.className = 'reva-scale-label';
+    heading.textContent = 'Scale';
+    var row = document.createElement('div');
+    row.className = 'reva-scale-row';
+    var smaller = document.createElement('button');
+    smaller.type = 'button';
+    smaller.className = 'reva-scale-btn';
+    smaller.title = 'Smaller (Ctrl+-)';
+    smaller.setAttribute('aria-label', 'Make the interface smaller');
+    smaller.textContent = '−';
+    var value = document.createElement('span');
+    value.className = 'reva-scale-value';
+    value.textContent = labelText();
+    var bigger = document.createElement('button');
+    bigger.type = 'button';
+    bigger.className = 'reva-scale-btn';
+    bigger.title = 'Bigger (Ctrl++)';
+    bigger.setAttribute('aria-label', 'Make the interface bigger');
+    bigger.textContent = '+';
+    var reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'reva-scale-reset';
+    reset.title = 'Reset scale (Ctrl+0)';
+    reset.textContent = 'Reset';
+    smaller.addEventListener('click', function(){ step(-1); });
+    bigger.addEventListener('click', function(){ step(1); });
+    reset.addEventListener('click', function(){ set(1); });
+    row.appendChild(smaller);
+    row.appendChild(value);
+    row.appendChild(bigger);
+    row.appendChild(reset);
+    group.appendChild(heading);
+    group.appendChild(row);
+    var logout = document.getElementById('menuLogoutBtn');
+    var separator = logout ? logout.previousElementSibling : null;
+    if (separator && separator.classList && separator.classList.contains('border-t')) menu.insertBefore(group, separator);
+    else menu.appendChild(group);
+  };
+  document.addEventListener('keydown', function(event){
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    var code = event.code || '';
+    var key = event.key || '';
+    if (code === 'NumpadAdd' || key === '+' || key === '=') { event.preventDefault(); event.stopPropagation(); step(1); }
+    else if (code === 'NumpadSubtract' || key === '-' || key === '_') { event.preventDefault(); event.stopPropagation(); step(-1); }
+    else if (code === 'Numpad0' || key === '0') { event.preventDefault(); event.stopPropagation(); set(1); }
+  }, true);
+  var observer = new MutationObserver(function(){ install(); });
+  if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true });
+  else document.addEventListener('DOMContentLoaded', function(){ install(); }, { once: true });
+  install();
+  setTimeout(function(){ set(current); }, 50);
 })();"#;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -1178,6 +1305,14 @@ extern "C" fn on_load_changed(webview: *mut c_void, load_event: c_int, data: *mu
             None,
             ptr::null_mut(),
         );
+        let scale = cstr(CLIENT_SCALE_SCRIPT);
+        (state.api.webkit_web_view_run_javascript)(
+            webview,
+            scale.as_ptr(),
+            ptr::null_mut(),
+            None,
+            ptr::null_mut(),
+        );
     }
 }
 
@@ -1188,20 +1323,22 @@ extern "C" fn on_title_changed(
     data: *mut c_void,
 ) {
     unsafe {
-        let required = {
-            let state = &*(data as *mut AppState);
-            if !state.app_visible {
-                false
+        let state = &*(data as *mut AppState);
+        let title = {
+            let pointer = (state.api.webkit_web_view_get_title)(webview);
+            if pointer.is_null() {
+                String::new()
             } else {
-                let pointer = (state.api.webkit_web_view_get_title)(webview);
-                if pointer.is_null() {
-                    false
-                } else {
-                    CStr::from_ptr(pointer).to_string_lossy() == "REVA_SIGN_IN_REQUIRED"
-                }
+                CStr::from_ptr(pointer).to_string_lossy().into_owned()
             }
         };
-        if required {
+        if let Some(raw) = title.strip_prefix("REVA_ZOOM:") {
+            if let Ok(level) = raw.parse::<f64>() {
+                (state.api.webkit_web_view_set_zoom_level)(webview, level.clamp(0.5, 2.0));
+            }
+            return;
+        }
+        if state.app_visible && title == "REVA_SIGN_IN_REQUIRED" {
             show_connect_error(
                 data as *mut AppState,
                 "Your session ended. Sign in again.",

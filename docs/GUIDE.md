@@ -184,7 +184,9 @@ the workspace without displaying the browser login or captcha. The web mode stil
 shows the normal login and captcha unchanged. On Linux `reva client` (and a direct
 `reva-client`) detaches from the terminal so the shell prompt returns and GTK/GDK
 warnings stay out of the console; pass `--foreground` or `--debug` to keep it
-attached for development.
+attached for development. Inside the client the user menu has a **Scale** group
+(and `Ctrl` `+`, `Ctrl` `-`, `Ctrl` `0`) that changes the whole interface between
+50% and 200%; the chosen scale is remembered per client.
 
 Tick **Save login on this computer** to store the login in
 `$XDG_CONFIG_HOME/reva-client/config.json` (normally `~/.config/reva-client/config.json`)
