@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reva-api-test-'));
 process.env.REVA_DATA_DIR = dir;
@@ -14,7 +16,7 @@ const { findRecord } = await import('../server/sessionStore.js');
 const { preserveSessionFiles } = await import('../server/sessionFiles.js');
 const admin = listUsers().find(u => u.role === 'admin');
 const adminCookie = `reva_session=${createSession(admin.id)}; reva_csrf=test-csrf`;
-const user = addUser({ username: 'api-test-user', password: 'test-only-password', role: 'user', policy: { mode: 'forced', model: 'primary' } });
+const user = addUser({ username: 'api-test-user', password: 'test-only-password', role: 'user', policy: { mode: 'forced', model: 'primary', allowOwnKey: false } });
 const userCookie = `reva_session=${createSession(user.id)}; reva_csrf=test-csrf`;
 const modelUser = addUser({ username: 'api-model-user', password: 'test-only-password', role: 'user', policy: { mode: 'allowed', allowedModels: ['primary', 'secondary'], allowOwnKey: true } });
 const modelUserCookie = `reva_session=${createSession(modelUser.id)}; reva_csrf=test-csrf`;
@@ -801,9 +803,58 @@ test('admin user policies reject incomplete forced and allowed modes', async () 
   assert.equal((await api('/api/admin/users', 'POST', { ...basePolicy, policy: { mode: 'allowed', allowedModels: [] } })).status, 400);
   const created = await api('/api/admin/users', 'POST', { ...basePolicy, policy: { mode: 'allowed', allowedModels: ['primary'] } });
   assert.equal(created.status, 201);
+  // Personal model providers are on unless an admin explicitly opts a user out.
+  assert.equal(created.body.user.policy.allowOwnKey, true);
+  const optedOut = await api(`/api/admin/users/${created.body.user.id}`, 'PATCH', {
+    policy: { mode: 'allowed', allowedModels: ['primary'], allowOwnKey: false },
+  });
+  assert.equal(optedOut.status, 200);
+  assert.equal(optedOut.body.user.policy.allowOwnKey, false);
   assert.equal((await api(`/api/admin/users/${created.body.user.id}`, 'PATCH', { policy: { mode: 'allowed', allowedModels: [] } })).status, 400);
   assert.equal((await api(`/api/admin/users/${created.body.user.id}`, 'PATCH', { policy: { mode: 'forced', model: '' } })).status, 400);
   assert.equal((await api(`/api/admin/users/${created.body.user.id}`, 'DELETE')).status, 200);
+});
+
+test('personal provider policy migrates once and preserves later admin opt-outs', () => {
+  const migrationDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reva-policy-migration-'));
+  const now = new Date().toISOString();
+  const seedUsers = [
+    { id: 'admin-id', username: 'root', role: 'admin', passwordHash: 'hash', createdAt: now, policy: { mode: 'inherit', model: '', allowedModels: [], allowOwnKey: false } },
+    { id: 'user-id', username: 'alice', role: 'user', passwordHash: 'hash', createdAt: now, policy: { mode: 'inherit', model: '', allowedModels: [], allowOwnKey: false } },
+  ];
+  fs.writeFileSync(path.join(migrationDir, 'users.json'), JSON.stringify(seedUsers));
+  fs.writeFileSync(path.join(migrationDir, 'settings.json'), JSON.stringify({ migrations: {} }));
+  const authUrl = pathToFileURL(path.resolve('server/auth.js')).href;
+  const runMigration = () => {
+    const result = spawnSync(process.execPath, [
+      '--input-type=module',
+      '-e',
+      `import { listUsers } from ${JSON.stringify(authUrl)}; console.log('USERS:' + JSON.stringify(listUsers()));`,
+    ], {
+      env: { ...process.env, REVA_DATA_DIR: migrationDir, REVA_DISABLE_CAPTCHA: '1' },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const line = result.stdout.split('\n').find((item) => item.startsWith('USERS:'));
+    assert.ok(line, result.stdout);
+    return JSON.parse(line.slice('USERS:'.length));
+  };
+  try {
+    const migrated = runMigration();
+    assert.equal(migrated.find((u) => u.id === 'admin-id').policy.allowOwnKey, false);
+    assert.equal(migrated.find((u) => u.id === 'user-id').policy.allowOwnKey, true);
+    const storedSettings = JSON.parse(fs.readFileSync(path.join(migrationDir, 'settings.json'), 'utf8'));
+    assert.equal(storedSettings.migrations.personalProviders, 1);
+
+    // An admin can turn personal providers back off after the one-time upgrade.
+    const storedUsers = JSON.parse(fs.readFileSync(path.join(migrationDir, 'users.json'), 'utf8'));
+    storedUsers.find((u) => u.id === 'user-id').policy.allowOwnKey = false;
+    fs.writeFileSync(path.join(migrationDir, 'users.json'), JSON.stringify(storedUsers));
+    const afterOptOut = runMigration();
+    assert.equal(afterOptOut.find((u) => u.id === 'user-id').policy.allowOwnKey, false);
+  } finally {
+    fs.rmSync(migrationDir, { recursive: true, force: true });
+  }
 });
 
 test('a provider can detect its models and add them to the unified catalogue once', async (t) => {

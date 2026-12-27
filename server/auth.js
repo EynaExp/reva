@@ -54,7 +54,7 @@ function verifyPassword(password, stored) {
 }
 
 function defaultPolicy() {
-  return { mode: 'inherit', model: '', allowedModels: [], allowOwnKey: false };
+  return { mode: 'inherit', model: '', allowedModels: [], allowOwnKey: true };
 }
 
 function normalizePolicy(input = {}) {
@@ -65,7 +65,9 @@ function normalizePolicy(input = {}) {
     allowedModels: Array.isArray(input.allowedModels)
       ? input.allowedModels.map((m) => String(m).trim()).filter(Boolean)
       : [],
-    allowOwnKey: Boolean(input.allowOwnKey),
+    // Personal providers are available to regular users by default; an admin
+    // can still opt an account out with an explicit false.
+    allowOwnKey: input.allowOwnKey === undefined ? true : Boolean(input.allowOwnKey),
   };
 }
 
@@ -129,6 +131,21 @@ if (!Array.isArray(settings.skills)) {
 const presetNameMigration = migratePresetNames(settings.skills, new Date().toISOString());
 if (presetNameMigration.changed) {
   settings.skills = presetNameMigration.skills;
+  seededSkillsChanged = true;
+}
+// One-time upgrade: older releases defaulted personal model providers to off,
+// which left "My model provider" disabled for ordinary accounts. Enable the
+// policy for existing regular users once; admins can turn it off again per user.
+if (!settings.migrations || settings.migrations.personalProviders !== 1) {
+  let usersChanged = false;
+  for (const user of users) {
+    if (user.role !== 'admin' && user.policy && typeof user.policy === 'object') {
+      user.policy.allowOwnKey = true;
+      usersChanged = true;
+    }
+  }
+  if (usersChanged) writeJson(USERS_FILE, users);
+  settings.migrations = { ...(settings.migrations || {}), personalProviders: 1 };
   seededSkillsChanged = true;
 }
 if (seededSkillsChanged) writeJson(SETTINGS_FILE, settings);

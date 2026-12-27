@@ -474,14 +474,13 @@ app.post('/api/auth/login', (req, res) => {
   res.json({ user: publicUser(result.user), csrfToken });
 });
 
-// Native clients authenticate with username/password and receive a session
-// token they send as Authorization: Bearer. No browser cookie is issued.
+// Native clients authenticate directly with username/password and receive a
+// session token they send as Authorization: Bearer. No browser cookie is
+// issued. The browser sign-in route above keeps its interactive captcha; the
+// desktop client skips that captcha by design and stays protected by the
+// per-account attempt throttle and request rate limits.
 app.post('/api/auth/client/login', (req, res) => {
-  const { username, password, captchaId, captcha } = req.body || {};
-  if (captchaEnabled() && !verifyCaptcha(captchaId, captcha)) {
-    audit(username || 'anonymous', 'captcha_denied', '/api/auth/client/login', 401);
-    return res.status(401).json({ error: 'Captcha is incorrect or expired.', code: 'CAPTCHA_INVALID' });
-  }
+  const { username, password } = req.body || {};
   const result = authenticate(username, password, req.ip || req.socket.remoteAddress || '');
   if (result.error) {
     audit(username || 'anonymous', 'client_login_failed', '/api/auth/client/login', 401);

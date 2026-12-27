@@ -31,13 +31,31 @@ type GtkEntryGetText = unsafe extern "C" fn(*mut c_void) -> *const c_char;
 type GtkEntrySetText = unsafe extern "C" fn(*mut c_void, *const c_char);
 type GtkEntrySetPlaceholderText = unsafe extern "C" fn(*mut c_void, *const c_char);
 type GtkEntrySetWidthChars = unsafe extern "C" fn(*mut c_void, c_int);
+type GtkEntrySetVisibility = unsafe extern "C" fn(*mut c_void, c_int);
 type GtkButtonNewWithLabel = unsafe extern "C" fn(*const c_char) -> *mut c_void;
+type GtkCheckButtonNewWithLabel = unsafe extern "C" fn(*const c_char) -> *mut c_void;
+type GtkToggleButtonGetActive = unsafe extern "C" fn(*mut c_void) -> c_int;
+type GtkToggleButtonSetActive = unsafe extern "C" fn(*mut c_void, c_int);
+type GtkFileChooserDialogNew = unsafe extern "C" fn(
+    *const c_char,
+    *mut c_void,
+    c_int,
+    ...
+) -> *mut c_void;
+type GtkFileChooserGetFilename = unsafe extern "C" fn(*mut c_void) -> *const c_char;
+type GtkFileChooserSetCurrentFolder = unsafe extern "C" fn(*mut c_void, *const c_char);
+type GtkFileChooserSetCurrentName = unsafe extern "C" fn(*mut c_void, *const c_char);
+type GtkFileChooserSetDoOverwriteConfirmation = unsafe extern "C" fn(*mut c_void, c_int);
+type GtkDialogRun = unsafe extern "C" fn(*mut c_void) -> c_int;
+type GtkWidgetDestroy = unsafe extern "C" fn(*mut c_void);
 type GtkWidgetShow = unsafe extern "C" fn(*mut c_void);
 type GtkWidgetShowAll = unsafe extern "C" fn(*mut c_void);
 type GtkWidgetHide = unsafe extern "C" fn(*mut c_void);
 type GtkWidgetGrabFocus = unsafe extern "C" fn(*mut c_void);
 type GtkWidgetSetMargin = unsafe extern "C" fn(*mut c_void, c_int);
 type GtkWidgetSetAlign = unsafe extern "C" fn(*mut c_void, c_int);
+
+type GAsyncReadyCallback = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
 
 type GSignalConnectData = unsafe extern "C" fn(
     *mut c_void,
@@ -52,15 +70,47 @@ type WebKitWebViewNew = unsafe extern "C" fn() -> *mut c_void;
 type WebKitWebViewLoadUri = unsafe extern "C" fn(*mut c_void, *const c_char);
 type WebKitWebViewGetContext = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
 type WebKitWebViewGetSettings = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+type WebKitWebViewGetTitle = unsafe extern "C" fn(*mut c_void) -> *const c_char;
+type WebKitWebViewRunJavascript =
+    unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_void, Option<GAsyncReadyCallback>, *mut c_void);
 type WebKitSettingsSetBool = unsafe extern "C" fn(*mut c_void, c_int);
 type WebKitDownloadSetDestination = unsafe extern "C" fn(*mut c_void, *const c_char);
 type WebKitNavigationActionGetRequest = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
 type WebKitUriRequestGetUri = unsafe extern "C" fn(*mut c_void) -> *const c_char;
+type WebKitWebContextGetCookieManager = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+type WebKitCookieManagerAddCookie = unsafe extern "C" fn(
+    *mut c_void,
+    *mut c_void,
+    *mut c_void,
+    GAsyncReadyCallback,
+    *mut c_void,
+);
+type WebKitCookieManagerAddCookieFinish =
+    unsafe extern "C" fn(*mut c_void, *mut c_void, *mut *mut c_void) -> c_int;
+type WebKitUserContentManagerNew = unsafe extern "C" fn() -> *mut c_void;
+type WebKitUserStyleSheetNew = unsafe extern "C" fn(
+    *const c_char,
+    c_int,
+    c_int,
+    *const *const c_char,
+    *const *const c_char,
+) -> *mut c_void;
+type WebKitUserContentManagerAddStyleSheet = unsafe extern "C" fn(*mut c_void, *mut c_void);
+type WebKitWebViewNewWithUserContentManager = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+type SoupCookieNew = unsafe extern "C" fn(
+    *const c_char,
+    *const c_char,
+    *const c_char,
+    *const c_char,
+    c_int,
+) -> *mut c_void;
+type SoupCookieSetFlag = unsafe extern "C" fn(*mut c_void, c_int);
 
 pub struct Api {
     _gtk: Library,
     _gobject: Library,
     _webkit: Library,
+    _soup: Library,
 
     pub gtk_init: GtkInit,
     pub gtk_main: GtkMain,
@@ -84,7 +134,18 @@ pub struct Api {
     pub gtk_entry_set_text: GtkEntrySetText,
     pub gtk_entry_set_placeholder_text: GtkEntrySetPlaceholderText,
     pub gtk_entry_set_width_chars: GtkEntrySetWidthChars,
+    pub gtk_entry_set_visibility: GtkEntrySetVisibility,
     pub gtk_button_new_with_label: GtkButtonNewWithLabel,
+    pub gtk_check_button_new_with_label: GtkCheckButtonNewWithLabel,
+    pub gtk_toggle_button_get_active: GtkToggleButtonGetActive,
+    pub gtk_toggle_button_set_active: GtkToggleButtonSetActive,
+    pub gtk_file_chooser_dialog_new: GtkFileChooserDialogNew,
+    pub gtk_file_chooser_get_filename: GtkFileChooserGetFilename,
+    pub gtk_file_chooser_set_current_folder: GtkFileChooserSetCurrentFolder,
+    pub gtk_file_chooser_set_current_name: GtkFileChooserSetCurrentName,
+    pub gtk_file_chooser_set_do_overwrite_confirmation: GtkFileChooserSetDoOverwriteConfirmation,
+    pub gtk_dialog_run: GtkDialogRun,
+    pub gtk_widget_destroy: GtkWidgetDestroy,
     pub gtk_widget_show: GtkWidgetShow,
     pub gtk_widget_show_all: GtkWidgetShowAll,
     pub gtk_widget_hide: GtkWidgetHide,
@@ -102,11 +163,24 @@ pub struct Api {
     pub webkit_web_view_load_uri: WebKitWebViewLoadUri,
     pub webkit_web_view_get_context: WebKitWebViewGetContext,
     pub webkit_web_view_get_settings: WebKitWebViewGetSettings,
+    pub webkit_web_view_get_title: WebKitWebViewGetTitle,
+    pub webkit_web_view_run_javascript: WebKitWebViewRunJavascript,
     pub webkit_settings_set_javascript_can_access_clipboard: WebKitSettingsSetBool,
     pub webkit_settings_set_enable_developer_extras: WebKitSettingsSetBool,
     pub webkit_download_set_destination: WebKitDownloadSetDestination,
     pub webkit_navigation_action_get_request: WebKitNavigationActionGetRequest,
     pub webkit_uri_request_get_uri: WebKitUriRequestGetUri,
+    pub webkit_web_context_get_cookie_manager: WebKitWebContextGetCookieManager,
+    pub webkit_cookie_manager_add_cookie: WebKitCookieManagerAddCookie,
+    pub webkit_cookie_manager_add_cookie_finish: WebKitCookieManagerAddCookieFinish,
+    pub webkit_user_content_manager_new: WebKitUserContentManagerNew,
+    pub webkit_user_style_sheet_new: WebKitUserStyleSheetNew,
+    pub webkit_user_content_manager_add_style_sheet: WebKitUserContentManagerAddStyleSheet,
+    pub webkit_web_view_new_with_user_content_manager: WebKitWebViewNewWithUserContentManager,
+
+    pub soup_cookie_new: SoupCookieNew,
+    pub soup_cookie_set_secure: SoupCookieSetFlag,
+    pub soup_cookie_set_http_only: SoupCookieSetFlag,
 }
 
 fn load_library(candidates: &[String]) -> Result<Library, String> {
@@ -156,6 +230,13 @@ impl Api {
                  On Debian/Ubuntu install libwebkit2gtk-4.1-0 and libgtk-3-0."
             )
         })?;
+        let soup = load_library(&[
+            "libsoup-3.0.so.0".to_string(),
+            "libsoup-3.0.so".to_string(),
+            "libsoup-2.4.so.2".to_string(),
+            "libsoup-2.4.so".to_string(),
+        ])
+        .map_err(|error| format!("libsoup is required for the REVA desktop client ({error})."))?;
 
         macro_rules! load_fields {
             ($library:expr, $( $field:ident : $name:literal ),* $(,)? ) => {
@@ -189,7 +270,18 @@ impl Api {
             gtk_entry_set_text: "gtk_entry_set_text",
             gtk_entry_set_placeholder_text: "gtk_entry_set_placeholder_text",
             gtk_entry_set_width_chars: "gtk_entry_set_width_chars",
+            gtk_entry_set_visibility: "gtk_entry_set_visibility",
             gtk_button_new_with_label: "gtk_button_new_with_label",
+            gtk_check_button_new_with_label: "gtk_check_button_new_with_label",
+            gtk_toggle_button_get_active: "gtk_toggle_button_get_active",
+            gtk_toggle_button_set_active: "gtk_toggle_button_set_active",
+            gtk_file_chooser_dialog_new: "gtk_file_chooser_dialog_new",
+            gtk_file_chooser_get_filename: "gtk_file_chooser_get_filename",
+            gtk_file_chooser_set_current_folder: "gtk_file_chooser_set_current_folder",
+            gtk_file_chooser_set_current_name: "gtk_file_chooser_set_current_name",
+            gtk_file_chooser_set_do_overwrite_confirmation: "gtk_file_chooser_set_do_overwrite_confirmation",
+            gtk_dialog_run: "gtk_dialog_run",
+            gtk_widget_destroy: "gtk_widget_destroy",
             gtk_widget_show: "gtk_widget_show",
             gtk_widget_show_all: "gtk_widget_show_all",
             gtk_widget_hide: "gtk_widget_hide",
@@ -213,6 +305,8 @@ impl Api {
             webkit_web_view_load_uri: "webkit_web_view_load_uri",
             webkit_web_view_get_context: "webkit_web_view_get_context",
             webkit_web_view_get_settings: "webkit_web_view_get_settings",
+            webkit_web_view_get_title: "webkit_web_view_get_title",
+            webkit_web_view_run_javascript: "webkit_web_view_run_javascript",
             webkit_settings_set_javascript_can_access_clipboard:
                 "webkit_settings_set_javascript_can_access_clipboard",
             webkit_settings_set_enable_developer_extras:
@@ -220,12 +314,28 @@ impl Api {
             webkit_download_set_destination: "webkit_download_set_destination",
             webkit_navigation_action_get_request: "webkit_navigation_action_get_request",
             webkit_uri_request_get_uri: "webkit_uri_request_get_uri",
+            webkit_web_context_get_cookie_manager: "webkit_web_context_get_cookie_manager",
+            webkit_cookie_manager_add_cookie: "webkit_cookie_manager_add_cookie",
+            webkit_cookie_manager_add_cookie_finish: "webkit_cookie_manager_add_cookie_finish",
+            webkit_user_content_manager_new: "webkit_user_content_manager_new",
+            webkit_user_style_sheet_new: "webkit_user_style_sheet_new",
+            webkit_user_content_manager_add_style_sheet: "webkit_user_content_manager_add_style_sheet",
+            webkit_web_view_new_with_user_content_manager:
+                "webkit_web_view_new_with_user_content_manager",
+        );
+
+        load_fields!(
+            soup,
+            soup_cookie_new: "soup_cookie_new",
+            soup_cookie_set_secure: "soup_cookie_set_secure",
+            soup_cookie_set_http_only: "soup_cookie_set_http_only",
         );
 
         Ok(Api {
             _gtk: gtk,
             _gobject: gobject,
             _webkit: webkit,
+            _soup: soup,
             gtk_init,
             gtk_main,
             gtk_main_quit,
@@ -248,7 +358,18 @@ impl Api {
             gtk_entry_set_text,
             gtk_entry_set_placeholder_text,
             gtk_entry_set_width_chars,
+            gtk_entry_set_visibility,
             gtk_button_new_with_label,
+            gtk_check_button_new_with_label,
+            gtk_toggle_button_get_active,
+            gtk_toggle_button_set_active,
+            gtk_file_chooser_dialog_new,
+            gtk_file_chooser_get_filename,
+            gtk_file_chooser_set_current_folder,
+            gtk_file_chooser_set_current_name,
+            gtk_file_chooser_set_do_overwrite_confirmation,
+            gtk_dialog_run,
+            gtk_widget_destroy,
             gtk_widget_show,
             gtk_widget_show_all,
             gtk_widget_hide,
@@ -264,11 +385,23 @@ impl Api {
             webkit_web_view_load_uri,
             webkit_web_view_get_context,
             webkit_web_view_get_settings,
+            webkit_web_view_get_title,
+            webkit_web_view_run_javascript,
             webkit_settings_set_javascript_can_access_clipboard,
             webkit_settings_set_enable_developer_extras,
             webkit_download_set_destination,
             webkit_navigation_action_get_request,
             webkit_uri_request_get_uri,
+            webkit_web_context_get_cookie_manager,
+            webkit_cookie_manager_add_cookie,
+            webkit_cookie_manager_add_cookie_finish,
+            webkit_user_content_manager_new,
+            webkit_user_style_sheet_new,
+            webkit_user_content_manager_add_style_sheet,
+            webkit_web_view_new_with_user_content_manager,
+            soup_cookie_new,
+            soup_cookie_set_secure,
+            soup_cookie_set_http_only,
         })
     }
 }

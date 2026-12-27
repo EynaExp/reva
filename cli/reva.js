@@ -36,16 +36,20 @@ Options (web / server):
 
 Options (client):
   --server <url>             Open the desktop client directly at this server
+  --config <file>            Import a login config JSON (server, username, password)
+  --debug                    Enable WebKit developer extras
 
 Environment:
   ADMIN_PASSWORD             Non-interactive first-run admin password
   REVA_DATA_DIR              Same as --data-dir
   REVA_CLIENT_BIN            Override the desktop client binary
+  REVA_CLIENT_CONFIG         Override the desktop client login config path
 
 Examples:
   reva web --port 8080
   reva server --host 0.0.0.0 --port 3000
   reva client
+  reva client --config /path/to/reva-login.json
 `;
 }
 

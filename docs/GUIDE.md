@@ -149,12 +149,19 @@ tarball installs) and to `$XDG_DATA_HOME/reva` / `~/.local/share/reva` when the 
 prefix is read-only (system `.deb` installs).
 
 `node bin/reva.js client` launches a small GTK 3 window using the system
-WebKit2GTK 4.0/4.1 runtime. It asks for the server address first (or accepts
-`--server http://host:3000`), then shows the server's exact REVA web interface in the
-native window, including the normal sign-in screen, workspace, Inspector and admin
-panel. The client stores only the last server address under
-`$XDG_CONFIG_HOME/reva-client/server`; login cookies live in WebKit's cookie store.
-Downloads from the web UI are saved to `~/Downloads`.
+WebKit2GTK 4.0/4.1 runtime. Its native first screen asks for the server address,
+username and password and signs in directly, then shows the server's exact REVA web
+interface (workspace, Inspector and admin panel) without displaying the browser login
+or captcha. The web mode still shows the normal login and captcha unchanged.
+
+Tick **Save login on this computer** to store the login in
+`$XDG_CONFIG_HOME/reva-client/config.json` (normally `~/.config/reva-client/config.json`)
+with owner-only permissions. The file contains `server`, `username`, and optionally
+`password`; the client signs in automatically when a saved password is present. Use
+**Import config...** / **Export config...** in the client to move this JSON file from
+any folder, or pass `reva client --config <file>` / `--server http://host:3000`.
+Set `REVA_CLIENT_CONFIG` to override the config path. Login sessions otherwise live
+in WebKit's cookie store. Downloads from the web UI are saved to `~/Downloads`.
 
 To build a Linux installer that includes the Node app, server CLI and native
 `reva-client` binary (plus a desktop entry), run:
@@ -358,8 +365,9 @@ without incompatible tool-continuation items. Other errors are reported unchange
 
 If your provider has no model-list endpoint, enter the model ID manually. Providers with
 other protocols can connect through a gateway that exposes one of the supported APIs.
-Regular users can select assigned models and, when their account allows personal providers,
-save their own endpoint and API type. REVA stores personal provider keys on the server.
+Regular users can select assigned models and save their own endpoint and API type under
+**My model provider**. Personal providers are enabled for regular users by default; an admin
+can disable one account by unchecking **own key** in its policy. REVA stores personal provider keys on the server.
 
 
 ### Isolation and egress
@@ -793,7 +801,7 @@ admin raises the limit. Deleting a session removes its containers and volume.
   - `inherit` — global model, locked
   - `forced` — one specific model, locked to that user
   - `allowed` — user picks from a checklist of models already added under **AI models**
-  - `own key` — optional: let that user supply a custom endpoint/key; otherwise server credentials are used and hidden from the browser
+  - `own key` — enabled by default for regular users; lets that user supply a custom endpoint/key from **My model provider**. Uncheck it to disable personal providers for that account.
 
 Each user only sees their own sandbox sessions; the admin can see all. The server re-validates
 the model on every question, so a user cannot override a locked model by sending a custom

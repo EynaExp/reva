@@ -4599,7 +4599,7 @@ els.openAddUserBtn.addEventListener('click', () => {
   renderAdminModelOptions();
   els.newAllowedSearch.value = '';
   renderAllowedModelList(els.newAllowedList, []);
-  els.newOwnKey.checked = false;
+  els.newOwnKey.checked = true;
   els.newRole.value = 'user';
   els.newMaxSandboxes.value = 0;
   els.newPolicyMode.value = 'inherit';

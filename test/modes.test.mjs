@@ -60,7 +60,7 @@ test('web and server info metadata and bootstrap admin username', async () => {
   assert.equal(fs.existsSync(path.join(dir, 'bootstrap-admin-password')), false);
 });
 
-test('client login issues a bearer session token without cookies and enforces captcha', async () => {
+test('client login issues a bearer session token without captcha while web login keeps captcha', async () => {
   const login = await json('/api/auth/client/login', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -87,13 +87,22 @@ test('client login issues a bearer session token without cookies and enforces ca
     const captcha = await json('/api/auth/captcha');
     assert.equal(captcha.body.disabled, false);
     assert.match(captcha.body.svg, /<svg/);
-    const blocked = await json('/api/auth/client/login', {
+    // The browser login still requires the interactive captcha.
+    const blockedWeb = await json('/api/auth/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username: 'teamroot', password: 'modes-test-password-123' }),
     });
-    assert.equal(blocked.status, 401);
-    assert.equal(blocked.body.code, 'CAPTCHA_INVALID');
+    assert.equal(blockedWeb.status, 401);
+    assert.equal(blockedWeb.body.error, 'Captcha is incorrect or expired.');
+    // The native client signs in directly without a captcha.
+    const nativeLogin = await json('/api/auth/client/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'teamroot', password: 'modes-test-password-123' }),
+    });
+    assert.equal(nativeLogin.status, 200);
+    assert.match(nativeLogin.body.token, /^[a-f0-9]{64}$/);
   } finally {
     if (previous === undefined) delete process.env.REVA_DISABLE_CAPTCHA;
     else process.env.REVA_DISABLE_CAPTCHA = previous;
@@ -310,6 +319,10 @@ test('CLI argument parsing covers web, server and client modes', () => {
   assert.equal(client.command, 'client');
   assert.equal(client.serverUrl, 'http://team.example:3000');
   assert.deepEqual(client.clientArgs, ['--debug']);
+
+  const imported = cli.parseArgs(['client', '--config', '/tmp/reva-login.json']);
+  assert.equal(imported.command, 'client');
+  assert.deepEqual(imported.clientArgs, ['--config', '/tmp/reva-login.json']);
 
   assert.equal(cli.parseArgs(['client', '--server=http://host:1']).serverUrl, 'http://host:1');
   assert.equal(cli.parseArgs(['client', '-s', 'http://host:2']).serverUrl, 'http://host:2');

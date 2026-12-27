@@ -3,18 +3,47 @@ mod ffi;
 use std::env;
 use std::ffi::{CStr, CString};
 use std::fs;
+use std::io::Write;
 use std::os::raw::{c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr;
+use std::time::Duration;
+
+use serde_json::Value;
 
 use ffi::Api;
 
 const DEFAULT_SERVER: &str = "http://127.0.0.1:3000";
 
+// The desktop client signs in natively, so the web login and captcha view must
+// never be visible inside the client window. showLogin() adds `is-entering` to
+// the login panel whenever the web app falls back to the signed-out state.
+const CLIENT_STYLE_SHEET: &str = "#loginView { display: none !important; }";
+
+const LOGIN_WATCH_SCRIPT: &str = r#"(function(){
+  if (window.__revaClientLoginWatch) return;
+  window.__revaClientLoginWatch = true;
+  var marked = false;
+  var check = function(){
+    if (marked) return;
+    var view = document.getElementById('loginView');
+    if (!view || view.classList.contains('hidden')) return;
+    var panel = view.querySelector('.login-panel');
+    if (!panel || !panel.classList.contains('is-entering')) return;
+    marked = true;
+    document.title = 'REVA_SIGN_IN_REQUIRED';
+  };
+  if (document.documentElement) {
+    new MutationObserver(check).observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['class'] });
+  }
+  check();
+})();"#;
+
 #[derive(Debug, Default, PartialEq, Eq)]
 struct CliOptions {
     server: Option<String>,
+    config: Option<String>,
     debug: bool,
     help: bool,
     version: bool,
@@ -28,14 +57,17 @@ fn usage(version: &str) -> String {
          \x20 reva-client [options]\n\
          \n\
          Options:\n\
-         \x20 --server <url>   Connect directly to this server address\n\
+         \x20 --server <url>   Start with this server address\n\
+         \x20 --config <file>  Import login config (server, username, password)\n\
          \x20 --debug          Enable WebKit developer extras\n\
          \x20 --help           Show this help\n\
          \x20 --version        Show the version\n\
          \n\
-         The client opens a native window showing the exact REVA web interface\n\
-         hosted by your team server. Without --server it asks for the server\n\
-         address first, then shows the usual REVA sign-in screen.\n"
+         The client signs in directly with a server address, username and\n\
+         password, then opens the exact REVA web interface hosted by your team\n\
+         server without showing the browser login or captcha screen. Tick\n\
+         \"Save login on this computer\" to store the login config locally, or\n\
+         use Import/Export to move a login config file from any folder.\n"
     )
 }
 
@@ -64,6 +96,23 @@ fn parse_cli(args: &[String]) -> Result<CliOptions, String> {
                     return Err("Option --server needs a value.".to_string());
                 }
                 options.server = Some(value.to_string());
+            }
+            "--config" | "-c" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "Option --config needs a value.".to_string())?;
+                if value.starts_with('-') {
+                    return Err("Option --config needs a value.".to_string());
+                }
+                options.config = Some(value.clone());
+                index += 1;
+            }
+            _ if arg.starts_with("--config=") => {
+                let value = arg.trim_start_matches("--config=");
+                if value.is_empty() {
+                    return Err("Option --config needs a value.".to_string());
+                }
+                options.config = Some(value.to_string());
             }
             _ if arg.starts_with('-') => {
                 return Err(format!("Unknown option: {arg}"));
@@ -184,28 +233,233 @@ fn normalize_server_url(input: &str) -> Result<String, String> {
 
 fn config_path_from(xdg_config_home: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
     if let Some(dir) = xdg_config_home.filter(|value| !value.trim().is_empty()) {
-        return Some(PathBuf::from(dir).join("reva-client").join("server"));
+        return Some(PathBuf::from(dir).join("reva-client").join("config.json"));
     }
     home.filter(|value| !value.trim().is_empty())
-        .map(|dir| PathBuf::from(dir).join(".config").join("reva-client").join("server"))
+        .map(|dir| PathBuf::from(dir).join(".config").join("reva-client").join("config.json"))
 }
 
 fn config_file_path() -> Option<PathBuf> {
+    if let Ok(custom) = env::var("REVA_CLIENT_CONFIG") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return Some(PathBuf::from(trimmed));
+        }
+    }
     let xdg = env::var("XDG_CONFIG_HOME").ok();
     let home = env::var("HOME").ok();
     config_path_from(xdg.as_deref(), home.as_deref())
 }
 
-fn load_saved_server(path: &Path) -> Option<String> {
-    let raw = fs::read_to_string(path).ok()?;
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct LoginConfig {
+    server: String,
+    username: String,
+    password: String,
+}
+
+fn parse_login_config(raw: &str) -> Result<LoginConfig, String> {
+    let value: Value = serde_json::from_str(raw)
+        .map_err(|_| "Login config is not valid JSON.".to_string())?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| "Login config must be a JSON object.".to_string())?;
+    let server_raw = object
+        .get("server")
+        .or_else(|| object.get("serverUrl"))
+        .or_else(|| object.get("url"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if server_raw.is_empty() {
+        return Err("Login config is missing \"server\".".to_string());
+    }
+    let server = normalize_server_url(server_raw)?;
+    let username = object
+        .get("username")
+        .or_else(|| object.get("user"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if username.is_empty() {
+        return Err("Login config is missing \"username\".".to_string());
+    }
+    if username.len() > 100 {
+        return Err("Login config username is too long.".to_string());
+    }
+    let password = object
+        .get("password")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if password.len() > 1024 {
+        return Err("Login config password is too long.".to_string());
+    }
+    Ok(LoginConfig {
+        server,
+        username,
+        password,
+    })
+}
+
+fn read_login_config(path: &Path) -> Result<LoginConfig, String> {
+    let raw = fs::read_to_string(path)
+        .map_err(|error| format!("Could not read login config {}: {error}", path.display()))?;
+    parse_login_config(&raw)
+}
+
+fn serialize_login_config(config: &LoginConfig) -> String {
+    let mut object = serde_json::Map::new();
+    object.insert("server".to_string(), Value::String(config.server.clone()));
+    object.insert(
+        "username".to_string(),
+        Value::String(config.username.clone()),
+    );
+    if !config.password.is_empty() {
+        object.insert(
+            "password".to_string(),
+            Value::String(config.password.clone()),
+        );
+    }
+    format!("{}\n", Value::Object(object))
+}
+
+fn write_private_file(path: &Path, content: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // Only tighten REVA's own config directory; exported files may be
+            // written into a shared folder such as ~/Desktop.
+            if parent.file_name().and_then(|name| name.to_str()) == Some("reva-client") {
+                let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+            }
+        }
+    }
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(content.as_bytes())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+
+fn save_login_config(path: &Path, config: &LoginConfig) -> std::io::Result<()> {
+    write_private_file(path, &serialize_login_config(config))
+}
+
+fn load_saved_login(path: &Path) -> Option<LoginConfig> {
+    read_login_config(path).ok()
+}
+
+fn load_legacy_server(path: &Path) -> Option<String> {
+    let legacy = path.parent()?.join("server");
+    let raw = fs::read_to_string(legacy).ok()?;
     normalize_server_url(raw.trim()).ok()
 }
 
-fn save_server_url(path: &Path, url: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+fn login_request(base: &str, username: &str, password: &str) -> Result<String, String> {
+    let url = format!("{base}/api/auth/client/login");
+    let payload = serde_json::json!({
+        "username": username,
+        "password": password,
+    })
+    .to_string();
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(8))
+        .timeout_read(Duration::from_secs(15))
+        .timeout_write(Duration::from_secs(8))
+        .build();
+    match agent
+        .post(&url)
+        .set("Content-Type", "application/json")
+        .send_string(&payload)
+    {
+        Ok(response) => {
+            let body = response
+                .into_string()
+                .map_err(|_| "The server returned an unreadable sign-in response.".to_string())?;
+            parse_login_response(&body)
+        }
+        Err(ureq::Error::Status(code, response)) => {
+            let body = response.into_string().unwrap_or_default();
+            if let Some(message) = extract_error_message(&body) {
+                return Err(message);
+            }
+            Err(match code {
+                404 => format!("The server at {base} does not look like a REVA server."),
+                429 => "Too many sign-in attempts. Wait a minute and try again.".to_string(),
+                500..=599 => format!("The server returned an error ({code}). Try again."),
+                _ => format!("Sign-in failed ({code})."),
+            })
+        }
+        Err(ureq::Error::Transport(_)) => Err(format!(
+            "Could not reach the REVA server at {base}. Check the address and that the server is running."
+        )),
     }
-    fs::write(path, format!("{url}\n"))
+}
+
+fn extract_error_message(body: &str) -> Option<String> {
+    serde_json::from_str::<Value>(body)
+        .ok()?
+        .get("error")?
+        .as_str()
+        .map(|message| message.trim().to_string())
+        .filter(|message| !message.is_empty())
+}
+
+fn parse_login_response(body: &str) -> Result<String, String> {
+    let value: Value = serde_json::from_str(body)
+        .map_err(|_| "The server returned an unexpected sign-in response.".to_string())?;
+    if let Some(token) = value.get("token").and_then(Value::as_str) {
+        if token.len() == 64 && token.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Ok(token.to_string());
+        }
+    }
+    Err(extract_error_message(body).unwrap_or_else(|| "Sign-in failed.".to_string()))
+}
+
+fn cookie_domain(base: &str) -> String {
+    let rest = base
+        .split_once("://")
+        .map(|(_, tail)| tail)
+        .unwrap_or(base);
+    let authority = rest.split('/').next().unwrap_or("");
+    if let Some(inner) = authority.strip_prefix('[') {
+        return inner
+            .split_once(']')
+            .map(|(host, _)| host.to_string())
+            .unwrap_or_else(|| authority.to_string());
+    }
+    authority
+        .rsplit_once(':')
+        .map(|(host, _)| host.to_string())
+        .unwrap_or_else(|| authority.to_string())
+}
+
+fn file_dialog_folder(state: &AppState) -> Option<PathBuf> {
+    if let Some(path) = &state.config_path {
+        if let Some(parent) = path.parent() {
+            if parent.is_dir() {
+                return Some(parent.to_path_buf());
+            }
+        }
+    }
+    env::var("HOME")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .map(PathBuf::from)
 }
 
 fn find_icon_path() -> Option<PathBuf> {
@@ -314,12 +568,70 @@ struct AppState {
     window: *mut c_void,
     root: *mut c_void,
     connect_box: *mut c_void,
-    entry: *mut c_void,
+    server_entry: *mut c_void,
+    username_entry: *mut c_void,
+    password_entry: *mut c_void,
+    remember_check: *mut c_void,
     error_label: *mut c_void,
     webview: *mut c_void,
     config_path: Option<PathBuf>,
     current_url: String,
     debug: bool,
+    app_visible: bool,
+}
+
+struct Startup {
+    server: String,
+    username: String,
+    password: String,
+    remember: bool,
+    auto_login: bool,
+}
+
+fn build_startup(
+    saved: Option<LoginConfig>,
+    legacy_server: Option<String>,
+    imported: Option<LoginConfig>,
+    cli_server: Option<String>,
+) -> Startup {
+    let mut startup = Startup {
+        server: DEFAULT_SERVER.to_string(),
+        username: String::new(),
+        password: String::new(),
+        remember: false,
+        auto_login: false,
+    };
+    if let Some(config) = saved {
+        startup.server = config.server;
+        startup.username = config.username;
+        startup.password = config.password;
+        startup.remember = !startup.password.is_empty();
+        startup.auto_login = !startup.password.is_empty();
+    } else if let Some(server) = legacy_server {
+        startup.server = server;
+    }
+    if let Some(config) = imported {
+        startup.server = config.server;
+        startup.username = config.username;
+        startup.password = config.password;
+        startup.remember = !startup.password.is_empty();
+        startup.auto_login = !startup.password.is_empty();
+    }
+    if let Some(server) = cli_server {
+        if server != startup.server {
+            // Never send a password saved for one server to a different server.
+            startup.password.clear();
+            startup.auto_login = false;
+            startup.remember = false;
+        }
+        startup.server = server;
+    }
+    startup
+}
+
+struct CookieLoadData {
+    state: *mut AppState,
+    base: String,
 }
 
 fn callback_ptr(function: *const ()) -> *const c_void {
@@ -348,8 +660,8 @@ unsafe fn set_error(state: &AppState, message: &str) {
     (state.api.gtk_label_set_text)(state.error_label, text.as_ptr());
 }
 
-unsafe fn entry_text(state: &AppState) -> String {
-    let pointer = (state.api.gtk_entry_get_text)(state.entry);
+unsafe fn entry_text(state: &AppState, entry: *mut c_void) -> String {
+    let pointer = (state.api.gtk_entry_get_text)(entry);
     if pointer.is_null() {
         String::new()
     } else {
@@ -362,7 +674,28 @@ unsafe fn ensure_webview(state_ptr: *mut AppState) -> *mut c_void {
     if !state.webview.is_null() {
         return state.webview;
     }
-    let webview = (state.api.webkit_web_view_new)();
+    let webview = {
+        let manager = (state.api.webkit_user_content_manager_new)();
+        if manager.is_null() {
+            (state.api.webkit_web_view_new)()
+        } else {
+            let css = cstr(CLIENT_STYLE_SHEET);
+            // WebKitUserContentInjectedFrames: all frames (0).
+            // WebKitUserStyleLevel: user stylesheet (0).
+            let sheet = (state.api.webkit_user_style_sheet_new)(
+                css.as_ptr(),
+                0,
+                0,
+                ptr::null(),
+                ptr::null(),
+            );
+            if !sheet.is_null() {
+                (state.api.webkit_user_content_manager_add_style_sheet)(manager, sheet);
+            }
+            // The web view references the manager for its lifetime.
+            (state.api.webkit_web_view_new_with_user_content_manager)(manager)
+        }
+    };
     let settings = (state.api.webkit_web_view_get_settings)(webview);
     if !settings.is_null() {
         // The web app has copy-to-clipboard buttons.
@@ -377,6 +710,20 @@ unsafe fn ensure_webview(state_ptr: *mut AppState) -> *mut c_void {
         webview,
         b"load-failed\0",
         callback_ptr(on_load_failed as *const ()),
+        state_ptr as *mut c_void,
+    );
+    connect_signal(
+        &state.api,
+        webview,
+        b"load-changed\0",
+        callback_ptr(on_load_changed as *const ()),
+        state_ptr as *mut c_void,
+    );
+    connect_signal(
+        &state.api,
+        webview,
+        b"notify::title\0",
+        callback_ptr(on_title_changed as *const ()),
         state_ptr as *mut c_void,
     );
     connect_signal(
@@ -400,37 +747,15 @@ unsafe fn ensure_webview(state_ptr: *mut AppState) -> *mut c_void {
     webview
 }
 
-unsafe fn connect_to_server(state_ptr: *mut AppState, raw_address: &str) {
-    let base = match normalize_server_url(raw_address) {
-        Ok(base) => base,
-        Err(message) => {
-            set_error(&*state_ptr, &message);
-            return;
-        }
-    };
-    let state = &mut *state_ptr;
-    if let Some(path) = &state.config_path {
-        let _ = save_server_url(path, &base);
-    }
-    state.current_url = base.clone();
-    set_error(state, "");
-    let webview = ensure_webview(state_ptr);
-    (state.api.gtk_widget_hide)(state.connect_box);
-    (state.api.gtk_widget_show)(webview);
-    (state.api.gtk_window_set_title)(state.window, cstr("REVA").as_ptr());
-    (state.api.gtk_window_resize)(state.window, 1280, 840);
-    let uri = cstr(&format!("{base}/"));
-    (state.api.webkit_web_view_load_uri)(webview, uri.as_ptr());
-}
-
 unsafe fn show_connect_error(state_ptr: *mut AppState, message: &str) {
     let state = &mut *state_ptr;
+    state.app_visible = false;
     if !state.webview.is_null() {
         (state.api.gtk_widget_hide)(state.webview);
     }
     (state.api.gtk_widget_show_all)(state.connect_box);
     (state.api.gtk_window_set_title)(state.window, cstr("REVA Client").as_ptr());
-    (state.api.gtk_window_resize)(state.window, 520, 300);
+    (state.api.gtk_window_resize)(state.window, 560, 460);
     set_error(state, message);
     let prefill = if state.current_url.is_empty() {
         DEFAULT_SERVER.to_string()
@@ -438,8 +763,174 @@ unsafe fn show_connect_error(state_ptr: *mut AppState, message: &str) {
         state.current_url.clone()
     };
     let text = cstr(&prefill);
-    (state.api.gtk_entry_set_text)(state.entry, text.as_ptr());
-    (state.api.gtk_widget_grab_focus)(state.entry);
+    (state.api.gtk_entry_set_text)(state.server_entry, text.as_ptr());
+    let username = entry_text(state, state.username_entry);
+    if username.trim().is_empty() {
+        (state.api.gtk_widget_grab_focus)(state.username_entry);
+    } else {
+        (state.api.gtk_widget_grab_focus)(state.password_entry);
+    }
+}
+
+unsafe fn fill_login_fields(state_ptr: *mut AppState, config: &LoginConfig, remember: Option<bool>) {
+    let state = &*state_ptr;
+    let server = cstr(&config.server);
+    (state.api.gtk_entry_set_text)(state.server_entry, server.as_ptr());
+    let username = cstr(&config.username);
+    (state.api.gtk_entry_set_text)(state.username_entry, username.as_ptr());
+    let password = cstr(&config.password);
+    (state.api.gtk_entry_set_text)(state.password_entry, password.as_ptr());
+    if let Some(flag) = remember {
+        (state.api.gtk_toggle_button_set_active)(state.remember_check, if flag { 1 } else { 0 });
+    }
+}
+
+unsafe fn load_authenticated_app(state_ptr: *mut AppState, base: &str, token: &str) {
+    let state = &mut *state_ptr;
+    state.current_url = base.to_string();
+    let webview = ensure_webview(state_ptr);
+    let host = cookie_domain(base);
+    let name = cstr("reva_session");
+    let value = cstr(token);
+    let domain = cstr(&host);
+    let path = cstr("/");
+    let cookie = (state.api.soup_cookie_new)(
+        name.as_ptr(),
+        value.as_ptr(),
+        domain.as_ptr(),
+        path.as_ptr(),
+        7 * 24 * 60 * 60,
+    );
+    if cookie.is_null() {
+        show_connect_error(state_ptr, "Could not prepare the sign-in session.");
+        return;
+    }
+    if base.starts_with("https://") {
+        (state.api.soup_cookie_set_secure)(cookie, 1);
+    }
+    (state.api.soup_cookie_set_http_only)(cookie, 1);
+    let context = (state.api.webkit_web_view_get_context)(webview);
+    let manager = (state.api.webkit_web_context_get_cookie_manager)(context);
+    if manager.is_null() {
+        show_connect_error(state_ptr, "Could not prepare the sign-in session.");
+        return;
+    }
+    let data = Box::into_raw(Box::new(CookieLoadData {
+        state: state_ptr,
+        base: base.to_string(),
+    }));
+    (state.api.webkit_cookie_manager_add_cookie)(
+        manager,
+        cookie,
+        ptr::null_mut(),
+        on_cookie_added,
+        data as *mut c_void,
+    );
+}
+
+extern "C" fn on_cookie_added(
+    cookie_manager: *mut c_void,
+    result: *mut c_void,
+    data: *mut c_void,
+) {
+    unsafe {
+        let boxed = Box::from_raw(data as *mut CookieLoadData);
+        let state_ptr = boxed.state;
+        let state = &mut *state_ptr;
+        let mut error: *mut c_void = ptr::null_mut();
+        let ok = (state.api.webkit_cookie_manager_add_cookie_finish)(
+            cookie_manager,
+            result,
+            &mut error,
+        );
+        if ok == 0 {
+            show_connect_error(state_ptr, "Could not save the sign-in session. Try again.");
+            return;
+        }
+        let webview = ensure_webview(state_ptr);
+        (state.api.gtk_widget_hide)(state.connect_box);
+        (state.api.gtk_widget_show)(webview);
+        (state.api.gtk_window_set_title)(state.window, cstr("REVA").as_ptr());
+        (state.api.gtk_window_resize)(state.window, 1280, 840);
+        set_error(state, "");
+        state.app_visible = true;
+        let uri = cstr(&format!("{}/", boxed.base));
+        (state.api.webkit_web_view_load_uri)(webview, uri.as_ptr());
+    }
+}
+
+unsafe fn perform_login(state_ptr: *mut AppState) {
+    let (raw_server, username, password, remember) = {
+        let state = &*state_ptr;
+        (
+            entry_text(state, state.server_entry),
+            entry_text(state, state.username_entry).trim().to_string(),
+            entry_text(state, state.password_entry),
+            (state.api.gtk_toggle_button_get_active)(state.remember_check) != 0,
+        )
+    };
+    let base = match normalize_server_url(&raw_server) {
+        Ok(base) => base,
+        Err(message) => {
+            let state = &*state_ptr;
+            set_error(state, &message);
+            (state.api.gtk_widget_grab_focus)(state.server_entry);
+            return;
+        }
+    };
+    if username.is_empty() {
+        let state = &*state_ptr;
+        set_error(state, "Enter your username.");
+        (state.api.gtk_widget_grab_focus)(state.username_entry);
+        return;
+    }
+    if username.len() > 100 {
+        let state = &*state_ptr;
+        set_error(state, "Username is too long.");
+        (state.api.gtk_widget_grab_focus)(state.username_entry);
+        return;
+    }
+    if password.is_empty() {
+        let state = &*state_ptr;
+        set_error(state, "Enter your password.");
+        (state.api.gtk_widget_grab_focus)(state.password_entry);
+        return;
+    }
+    if password.len() > 1024 {
+        let state = &*state_ptr;
+        set_error(state, "Password is too long.");
+        (state.api.gtk_widget_grab_focus)(state.password_entry);
+        return;
+    }
+    {
+        let state = &*state_ptr;
+        set_error(state, "Signing in...");
+    }
+    match login_request(&base, &username, &password) {
+        Err(message) => {
+            let state = &*state_ptr;
+            set_error(state, &message);
+            (state.api.gtk_widget_grab_focus)(state.password_entry);
+        }
+        Ok(token) => {
+            {
+                let state = &*state_ptr;
+                if let Some(path) = &state.config_path {
+                    let saved = LoginConfig {
+                        server: base.clone(),
+                        username: username.clone(),
+                        password: if remember {
+                            password.clone()
+                        } else {
+                            String::new()
+                        },
+                    };
+                    let _ = save_login_config(path, &saved);
+                }
+            }
+            load_authenticated_app(state_ptr, &base, &token);
+        }
+    }
 }
 
 extern "C" fn on_destroy(_widget: *mut c_void, data: *mut c_void) {
@@ -449,19 +940,183 @@ extern "C" fn on_destroy(_widget: *mut c_void, data: *mut c_void) {
     }
 }
 
-extern "C" fn on_connect_clicked(_button: *mut c_void, data: *mut c_void) {
-    unsafe {
-        let state = &*(data as *mut AppState);
-        let text = entry_text(state);
-        connect_to_server(data as *mut AppState, &text);
-    }
+extern "C" fn on_sign_in_clicked(_button: *mut c_void, data: *mut c_void) {
+    unsafe { perform_login(data as *mut AppState) };
 }
 
 extern "C" fn on_entry_activate(_entry: *mut c_void, data: *mut c_void) {
+    unsafe { perform_login(data as *mut AppState) };
+}
+
+unsafe fn choose_path(
+    state_ptr: *mut AppState,
+    title: &str,
+    action: c_int,
+    default_name: Option<&str>,
+) -> Option<PathBuf> {
+    let state = &*state_ptr;
+    let title_c = cstr(title);
+    let cancel = cstr("Cancel");
+    let accept = cstr(if action == 1 { "Save" } else { "Open" });
+    let dialog = (state.api.gtk_file_chooser_dialog_new)(
+        title_c.as_ptr(),
+        state.window,
+        action,
+        cancel.as_ptr(),
+        -6 as c_int,
+        accept.as_ptr(),
+        -3 as c_int,
+        ptr::null::<c_char>(),
+    );
+    if dialog.is_null() {
+        return None;
+    }
+    if let Some(folder) = file_dialog_folder(state) {
+        let folder_c = cstr(&folder.to_string_lossy());
+        (state.api.gtk_file_chooser_set_current_folder)(dialog, folder_c.as_ptr());
+    }
+    if let Some(name) = default_name {
+        let name_c = cstr(name);
+        (state.api.gtk_file_chooser_set_current_name)(dialog, name_c.as_ptr());
+    }
+    if action == 1 {
+        (state.api.gtk_file_chooser_set_do_overwrite_confirmation)(dialog, 1);
+    }
+    let response = (state.api.gtk_dialog_run)(dialog);
+    let mut chosen = None;
+    if response == -3 {
+        let pointer = (state.api.gtk_file_chooser_get_filename)(dialog);
+        if !pointer.is_null() {
+            let path = CStr::from_ptr(pointer).to_string_lossy().into_owned();
+            chosen = Some(PathBuf::from(path));
+        }
+    }
+    (state.api.gtk_widget_destroy)(dialog);
+    chosen
+}
+
+extern "C" fn on_import_clicked(_button: *mut c_void, data: *mut c_void) {
+    unsafe {
+        let state_ptr = data as *mut AppState;
+        let Some(path) = choose_path(state_ptr, "Import REVA login config", 0, None) else {
+            return;
+        };
+        match read_login_config(&path) {
+            Ok(config) => {
+                let has_password = !config.password.is_empty();
+                fill_login_fields(state_ptr, &config, None);
+                set_error(&*state_ptr, "");
+                if has_password {
+                    perform_login(state_ptr);
+                } else {
+                    let state = &*state_ptr;
+                    set_error(state, "Login config loaded. Enter the password to sign in.");
+                    (state.api.gtk_widget_grab_focus)(state.password_entry);
+                }
+            }
+            Err(message) => set_error(&*state_ptr, &message),
+        }
+    }
+}
+
+extern "C" fn on_export_clicked(_button: *mut c_void, data: *mut c_void) {
+    unsafe {
+        let state_ptr = data as *mut AppState;
+        let (raw_server, username, password) = {
+            let state = &*state_ptr;
+            (
+                entry_text(state, state.server_entry),
+                entry_text(state, state.username_entry).trim().to_string(),
+                entry_text(state, state.password_entry),
+            )
+        };
+        let base = match normalize_server_url(&raw_server) {
+            Ok(base) => base,
+            Err(message) => {
+                let state = &*state_ptr;
+                set_error(state, &message);
+                (state.api.gtk_widget_grab_focus)(state.server_entry);
+                return;
+            }
+        };
+        if username.is_empty() {
+            let state = &*state_ptr;
+            set_error(state, "Enter a username before exporting a login config.");
+            (state.api.gtk_widget_grab_focus)(state.username_entry);
+            return;
+        }
+        let Some(path) = choose_path(
+            state_ptr,
+            "Export REVA login config",
+            1,
+            Some("reva-login.json"),
+        ) else {
+            return;
+        };
+        let config = LoginConfig {
+            server: base,
+            username,
+            password,
+        };
+        match save_login_config(&path, &config) {
+            Ok(()) => set_error(
+                &*state_ptr,
+                &format!("Saved login config to {}", path.display()),
+            ),
+            Err(error) => set_error(
+                &*state_ptr,
+                &format!("Could not save login config: {error}"),
+            ),
+        }
+    }
+}
+
+extern "C" fn on_load_changed(webview: *mut c_void, load_event: c_int, data: *mut c_void) {
+    if load_event != 3 {
+        return;
+    }
     unsafe {
         let state = &*(data as *mut AppState);
-        let text = entry_text(state);
-        connect_to_server(data as *mut AppState, &text);
+        let script = cstr(LOGIN_WATCH_SCRIPT);
+        (state.api.webkit_web_view_run_javascript)(
+            webview,
+            script.as_ptr(),
+            ptr::null_mut(),
+            None,
+            ptr::null_mut(),
+        );
+    }
+}
+
+extern "C" fn on_title_changed(
+    webview: *mut c_void,
+    _parameter: *mut c_void,
+    data: *mut c_void,
+) {
+    unsafe {
+        let required = {
+            let state = &*(data as *mut AppState);
+            if !state.app_visible {
+                false
+            } else {
+                let pointer = (state.api.webkit_web_view_get_title)(webview);
+                if pointer.is_null() {
+                    false
+                } else {
+                    CStr::from_ptr(pointer).to_string_lossy() == "REVA_SIGN_IN_REQUIRED"
+                }
+            }
+        };
+        if required {
+            show_connect_error(
+                data as *mut AppState,
+                "Your session ended. Sign in again.",
+            );
+            let state = &mut *(data as *mut AppState);
+            let empty = cstr("");
+            (state.api.gtk_entry_set_text)(state.password_entry, empty.as_ptr());
+            (state.api.gtk_widget_grab_focus)(state.password_entry);
+        }
     }
 }
 
@@ -578,8 +1233,7 @@ extern "C" fn on_decide_destination(
 
 fn run_gui(
     api: Api,
-    direct_server: Option<String>,
-    prefill: String,
+    startup: Startup,
     debug: bool,
     config_path: Option<PathBuf>,
 ) -> Result<(), String> {
@@ -607,101 +1261,198 @@ fn run_gui(
         window: ptr::null_mut(),
         root: ptr::null_mut(),
         connect_box: ptr::null_mut(),
-        entry: ptr::null_mut(),
+        server_entry: ptr::null_mut(),
+        username_entry: ptr::null_mut(),
+        password_entry: ptr::null_mut(),
+        remember_check: ptr::null_mut(),
         error_label: ptr::null_mut(),
         webview: ptr::null_mut(),
         config_path,
         current_url: String::new(),
         debug,
+        app_visible: false,
     }));
 
     let result = unsafe {
-        let st = &mut *state;
-        let window = (st.api.gtk_window_new)(0);
-        st.window = window;
-        let title = cstr("REVA Client");
-        (st.api.gtk_window_set_title)(window, title.as_ptr());
-        (st.api.gtk_window_set_default_size)(window, 520, 300);
-        (st.api.gtk_window_set_position)(window, 1);
-        connect_signal(
-            &st.api,
-            window,
-            b"destroy\0",
-            callback_ptr(on_destroy as *const ()),
-            state as *mut c_void,
-        );
+        {
+            let st = &mut *state;
+            let window = (st.api.gtk_window_new)(0);
+            st.window = window;
+            let title = cstr("REVA Client");
+            (st.api.gtk_window_set_title)(window, title.as_ptr());
+            (st.api.gtk_window_set_default_size)(window, 620, 500);
+            (st.api.gtk_window_set_position)(window, 1);
+            connect_signal(
+                &st.api,
+                window,
+                b"destroy\0",
+                callback_ptr(on_destroy as *const ()),
+                state as *mut c_void,
+            );
 
-        let root = (st.api.gtk_box_new)(1, 0);
-        st.root = root;
-        (st.api.gtk_container_add)(window, root);
+            let root = (st.api.gtk_box_new)(1, 0);
+            st.root = root;
+            (st.api.gtk_container_add)(window, root);
 
-        let connect_box = (st.api.gtk_box_new)(1, 10);
-        st.connect_box = connect_box;
-        (st.api.gtk_widget_set_margin_start)(connect_box, 28);
-        (st.api.gtk_widget_set_margin_end)(connect_box, 28);
-        (st.api.gtk_widget_set_margin_top)(connect_box, 28);
-        (st.api.gtk_widget_set_margin_bottom)(connect_box, 28);
-        (st.api.gtk_widget_set_halign)(connect_box, 3);
-        (st.api.gtk_widget_set_valign)(connect_box, 3);
-        (st.api.gtk_box_pack_start)(root, connect_box, 1, 1, 0);
+            let connect_box = (st.api.gtk_box_new)(1, 10);
+            st.connect_box = connect_box;
+            (st.api.gtk_widget_set_margin_start)(connect_box, 28);
+            (st.api.gtk_widget_set_margin_end)(connect_box, 28);
+            (st.api.gtk_widget_set_margin_top)(connect_box, 28);
+            (st.api.gtk_widget_set_margin_bottom)(connect_box, 28);
+            (st.api.gtk_widget_set_halign)(connect_box, 3);
+            (st.api.gtk_widget_set_valign)(connect_box, 3);
+            (st.api.gtk_box_pack_start)(root, connect_box, 1, 1, 0);
 
-        let heading = (st.api.gtk_label_new)(ptr::null());
-        let heading_markup = cstr("<span size=\"x-large\" weight=\"bold\">REVA</span>");
-        (st.api.gtk_label_set_markup)(heading, heading_markup.as_ptr());
-        (st.api.gtk_box_pack_start)(connect_box, heading, 0, 0, 0);
+            let heading = (st.api.gtk_label_new)(ptr::null());
+            let heading_markup = cstr("<span size=\"x-large\" weight=\"bold\">REVA</span>");
+            (st.api.gtk_label_set_markup)(heading, heading_markup.as_ptr());
+            (st.api.gtk_box_pack_start)(connect_box, heading, 0, 0, 0);
 
-        let subtitle = (st.api.gtk_label_new)(ptr::null());
-        let subtitle_text = cstr("Connect to a REVA team server");
-        (st.api.gtk_label_set_text)(subtitle, subtitle_text.as_ptr());
-        (st.api.gtk_box_pack_start)(connect_box, subtitle, 0, 0, 0);
+            let subtitle = (st.api.gtk_label_new)(ptr::null());
+            let subtitle_text = cstr("Sign in to your REVA team server");
+            (st.api.gtk_label_set_text)(subtitle, subtitle_text.as_ptr());
+            (st.api.gtk_box_pack_start)(connect_box, subtitle, 0, 0, 0);
 
-        let address_label = (st.api.gtk_label_new)(ptr::null());
-        let address_text = cstr("Server address");
-        (st.api.gtk_label_set_text)(address_label, address_text.as_ptr());
-        (st.api.gtk_label_set_xalign)(address_label, 0.0);
-        (st.api.gtk_box_pack_start)(connect_box, address_label, 0, 0, 0);
+            let address_label = (st.api.gtk_label_new)(ptr::null());
+            let address_text = cstr("Server address");
+            (st.api.gtk_label_set_text)(address_label, address_text.as_ptr());
+            (st.api.gtk_label_set_xalign)(address_label, 0.0);
+            (st.api.gtk_box_pack_start)(connect_box, address_label, 0, 0, 0);
 
-        let entry = (st.api.gtk_entry_new)();
-        st.entry = entry;
-        (st.api.gtk_entry_set_width_chars)(entry, 38);
-        let placeholder = cstr("http://127.0.0.1:3000");
-        (st.api.gtk_entry_set_placeholder_text)(entry, placeholder.as_ptr());
-        let initial = cstr(&prefill);
-        (st.api.gtk_entry_set_text)(entry, initial.as_ptr());
-        connect_signal(
-            &st.api,
-            entry,
-            b"activate\0",
-            callback_ptr(on_entry_activate as *const ()),
-            state as *mut c_void,
-        );
-        (st.api.gtk_box_pack_start)(connect_box, entry, 0, 1, 0);
+            let server_entry = (st.api.gtk_entry_new)();
+            st.server_entry = server_entry;
+            (st.api.gtk_entry_set_width_chars)(server_entry, 42);
+            let server_placeholder = cstr(DEFAULT_SERVER);
+            (st.api.gtk_entry_set_placeholder_text)(server_entry, server_placeholder.as_ptr());
+            connect_signal(
+                &st.api,
+                server_entry,
+                b"activate\0",
+                callback_ptr(on_entry_activate as *const ()),
+                state as *mut c_void,
+            );
+            (st.api.gtk_box_pack_start)(connect_box, server_entry, 0, 1, 0);
 
-        let button_text = cstr("Connect");
-        let button = (st.api.gtk_button_new_with_label)(button_text.as_ptr());
-        connect_signal(
-            &st.api,
-            button,
-            b"clicked\0",
-            callback_ptr(on_connect_clicked as *const ()),
-            state as *mut c_void,
-        );
-        (st.api.gtk_box_pack_start)(connect_box, button, 0, 1, 0);
+            let username_label = (st.api.gtk_label_new)(ptr::null());
+            let username_text = cstr("Username");
+            (st.api.gtk_label_set_text)(username_label, username_text.as_ptr());
+            (st.api.gtk_label_set_xalign)(username_label, 0.0);
+            (st.api.gtk_box_pack_start)(connect_box, username_label, 0, 0, 0);
 
-        let error_label = (st.api.gtk_label_new)(ptr::null());
-        st.error_label = error_label;
-        (st.api.gtk_label_set_xalign)(error_label, 0.0);
-        (st.api.gtk_label_set_line_wrap)(error_label, 1);
-        (st.api.gtk_box_pack_start)(connect_box, error_label, 0, 0, 0);
+            let username_entry = (st.api.gtk_entry_new)();
+            st.username_entry = username_entry;
+            (st.api.gtk_entry_set_width_chars)(username_entry, 42);
+            let username_placeholder = cstr("username");
+            (st.api.gtk_entry_set_placeholder_text)(username_entry, username_placeholder.as_ptr());
+            connect_signal(
+                &st.api,
+                username_entry,
+                b"activate\0",
+                callback_ptr(on_entry_activate as *const ()),
+                state as *mut c_void,
+            );
+            (st.api.gtk_box_pack_start)(connect_box, username_entry, 0, 1, 0);
 
-        (st.api.gtk_widget_show_all)(window);
+            let password_label = (st.api.gtk_label_new)(ptr::null());
+            let password_text = cstr("Password");
+            (st.api.gtk_label_set_text)(password_label, password_text.as_ptr());
+            (st.api.gtk_label_set_xalign)(password_label, 0.0);
+            (st.api.gtk_box_pack_start)(connect_box, password_label, 0, 0, 0);
 
-        if let Some(server) = direct_server {
-            connect_to_server(state, &server);
-        } else {
-            (st.api.gtk_widget_grab_focus)(entry);
+            let password_entry = (st.api.gtk_entry_new)();
+            st.password_entry = password_entry;
+            (st.api.gtk_entry_set_width_chars)(password_entry, 42);
+            (st.api.gtk_entry_set_visibility)(password_entry, 0);
+            let password_placeholder = cstr("Password");
+            (st.api.gtk_entry_set_placeholder_text)(password_entry, password_placeholder.as_ptr());
+            connect_signal(
+                &st.api,
+                password_entry,
+                b"activate\0",
+                callback_ptr(on_entry_activate as *const ()),
+                state as *mut c_void,
+            );
+            (st.api.gtk_box_pack_start)(connect_box, password_entry, 0, 1, 0);
+
+            let remember_text = cstr("Save login on this computer");
+            let remember_check = (st.api.gtk_check_button_new_with_label)(remember_text.as_ptr());
+            st.remember_check = remember_check;
+            (st.api.gtk_box_pack_start)(connect_box, remember_check, 0, 0, 0);
+
+            let hint = (st.api.gtk_label_new)(ptr::null());
+            let hint_text = cstr(
+                "When ticked, stores your password in your private config file (owner-only access).",
+            );
+            (st.api.gtk_label_set_text)(hint, hint_text.as_ptr());
+            (st.api.gtk_label_set_xalign)(hint, 0.0);
+            (st.api.gtk_label_set_line_wrap)(hint, 1);
+            (st.api.gtk_box_pack_start)(connect_box, hint, 0, 0, 0);
+
+            let action_row = (st.api.gtk_box_new)(0, 8);
+            (st.api.gtk_box_pack_start)(connect_box, action_row, 0, 0, 0);
+
+            let sign_in_text = cstr("Sign in");
+            let sign_in = (st.api.gtk_button_new_with_label)(sign_in_text.as_ptr());
+            connect_signal(
+                &st.api,
+                sign_in,
+                b"clicked\0",
+                callback_ptr(on_sign_in_clicked as *const ()),
+                state as *mut c_void,
+            );
+            (st.api.gtk_box_pack_start)(action_row, sign_in, 0, 1, 0);
+
+            let import_text = cstr("Import config...");
+            let import_button = (st.api.gtk_button_new_with_label)(import_text.as_ptr());
+            connect_signal(
+                &st.api,
+                import_button,
+                b"clicked\0",
+                callback_ptr(on_import_clicked as *const ()),
+                state as *mut c_void,
+            );
+            (st.api.gtk_box_pack_start)(action_row, import_button, 0, 1, 0);
+
+            let export_text = cstr("Export config...");
+            let export_button = (st.api.gtk_button_new_with_label)(export_text.as_ptr());
+            connect_signal(
+                &st.api,
+                export_button,
+                b"clicked\0",
+                callback_ptr(on_export_clicked as *const ()),
+                state as *mut c_void,
+            );
+            (st.api.gtk_box_pack_start)(action_row, export_button, 0, 1, 0);
+
+            let error_label = (st.api.gtk_label_new)(ptr::null());
+            st.error_label = error_label;
+            (st.api.gtk_label_set_xalign)(error_label, 0.0);
+            (st.api.gtk_label_set_line_wrap)(error_label, 1);
+            (st.api.gtk_box_pack_start)(connect_box, error_label, 0, 0, 0);
+
+            (st.api.gtk_widget_show_all)(window);
         }
-        (st.api.gtk_main)();
+
+        let initial = LoginConfig {
+            server: startup.server.clone(),
+            username: startup.username.clone(),
+            password: startup.password.clone(),
+        };
+        fill_login_fields(state, &initial, Some(startup.remember));
+        if startup.auto_login {
+            perform_login(state);
+        } else {
+            let st = &*state;
+            if entry_text(st, st.server_entry).trim().is_empty() {
+                (st.api.gtk_widget_grab_focus)(st.server_entry);
+            } else if entry_text(st, st.username_entry).trim().is_empty() {
+                (st.api.gtk_widget_grab_focus)(st.username_entry);
+            } else {
+                (st.api.gtk_widget_grab_focus)(st.password_entry);
+            }
+        }
+        ((*state).api.gtk_main)();
         Ok(())
     };
 
@@ -729,7 +1480,7 @@ fn main() {
         return;
     }
 
-    let direct_server = match options.server.as_deref() {
+    let cli_server = match options.server.as_deref() {
         Some(raw) => match normalize_server_url(raw) {
             Ok(url) => Some(url),
             Err(error) => {
@@ -740,11 +1491,25 @@ fn main() {
         None => None,
     };
 
+    let imported = match options.config.as_deref() {
+        Some(path) => match read_login_config(Path::new(path)) {
+            Ok(config) => Some(config),
+            Err(error) => {
+                eprintln!("Error: {error}");
+                std::process::exit(2);
+            }
+        },
+        None => None,
+    };
+
     let config_path = config_file_path();
-    let prefill = config_path
-        .as_deref()
-        .and_then(load_saved_server)
-        .unwrap_or_else(|| DEFAULT_SERVER.to_string());
+    let saved = config_path.as_deref().and_then(load_saved_login);
+    let legacy_server = if saved.is_none() {
+        config_path.as_deref().and_then(load_legacy_server)
+    } else {
+        None
+    };
+    let startup = build_startup(saved, legacy_server, imported, cli_server);
 
     let api = match Api::load() {
         Ok(api) => api,
@@ -753,7 +1518,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    if let Err(error) = run_gui(api, direct_server, prefill, options.debug, config_path) {
+    if let Err(error) = run_gui(api, startup, options.debug, config_path) {
         eprintln!("Error: {error}");
         std::process::exit(1);
     }
@@ -831,31 +1596,179 @@ mod tests {
         assert!(parse_cli(&["--server".to_string()]).is_err());
         assert!(parse_cli(&["--bogus".to_string()]).is_err());
         assert!(parse_cli(&["--help".to_string()]).unwrap().help);
+        let with_config = parse_cli(&[
+            "--config".to_string(),
+            "/tmp/reva-login.json".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(with_config.config.as_deref(), Some("/tmp/reva-login.json"));
+        assert_eq!(
+            parse_cli(&["--config=/tmp/other.json".to_string()])
+                .unwrap()
+                .config
+                .as_deref(),
+            Some("/tmp/other.json")
+        );
+        assert!(parse_cli(&["--config".to_string()]).is_err());
     }
 
     #[test]
     fn resolves_config_paths() {
         assert_eq!(
             config_path_from(Some("/tmp/cfg"), Some("/home/a")),
-            Some(PathBuf::from("/tmp/cfg/reva-client/server"))
+            Some(PathBuf::from("/tmp/cfg/reva-client/config.json"))
         );
         assert_eq!(
             config_path_from(Some("  "), Some("/home/a")),
-            Some(PathBuf::from("/home/a/.config/reva-client/server"))
+            Some(PathBuf::from("/home/a/.config/reva-client/config.json"))
         );
         assert_eq!(config_path_from(None, None), None);
     }
 
     #[test]
-    fn saves_and_loads_server_url() {
+    fn parses_login_configs() {
+        let config = parse_login_config(
+            r#"{"server":"team.example:3000/","username":" alice ","password":"secret"}"#,
+        )
+        .unwrap();
+        assert_eq!(config.server, "http://team.example:3000");
+        assert_eq!(config.username, "alice");
+        assert_eq!(config.password, "secret");
+
+        let aliases =
+            parse_login_config(r#"{"serverUrl":"https://team.example","user":"bob"}"#).unwrap();
+        assert_eq!(aliases.server, "https://team.example");
+        assert_eq!(aliases.username, "bob");
+        assert!(aliases.password.is_empty());
+
+        assert!(parse_login_config("not json").is_err());
+        assert!(parse_login_config(r#"{"server":"http://x"}"#).is_err());
+        assert!(parse_login_config(r#"{"username":"alice"}"#).is_err());
+        assert!(parse_login_config(r#"["http://x","alice"]"#).is_err());
+    }
+
+    #[test]
+    fn saves_and_loads_login_config_privately() {
         let dir = env::temp_dir().join(format!("reva-client-config-{}", std::process::id()));
-        let path = dir.join("reva-client").join("server");
-        save_server_url(&path, "http://team.example:3000").unwrap();
+        let path = dir.join("reva-client").join("config.json");
+        let config = LoginConfig {
+            server: "http://team.example:3000".to_string(),
+            username: "alice".to_string(),
+            password: "secret".to_string(),
+        };
+        save_login_config(&path, &config).unwrap();
+        assert_eq!(load_saved_login(&path), Some(config.clone()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                fs::metadata(path.parent().unwrap())
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o700
+            );
+        }
+
+        let legacy = path.parent().unwrap().join("server");
+        fs::write(&legacy, "https://legacy.example\n").unwrap();
         assert_eq!(
-            load_saved_server(&path).as_deref(),
-            Some("http://team.example:3000")
+            load_legacy_server(&path).as_deref(),
+            Some("https://legacy.example")
         );
+
+        // Exporting into a normal folder must leave that folder's mode alone.
+        let shared = dir.join("Desktop");
+        fs::create_dir_all(&shared).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&shared, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let exported = shared.join("reva-login.json");
+        save_login_config(&exported, &config).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&exported).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(fs::metadata(&shared).unwrap().permissions().mode() & 0o777, 0o755);
+        }
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn extracts_login_errors_and_tokens() {
+        let token = "a".repeat(64);
+        let body = format!(r#"{{"token":"{token}","user":{{"username":"alice"}}}}"#);
+        assert_eq!(parse_login_response(&body).unwrap(), token);
+        assert_eq!(
+            extract_error_message(r#"{"error":"Invalid username or password."}"#).as_deref(),
+            Some("Invalid username or password.")
+        );
+        assert!(extract_error_message("<html>oops</html>").is_none());
+        assert_eq!(
+            parse_login_response(r#"{"error":"Account is temporarily locked."}"#).unwrap_err(),
+            "Account is temporarily locked."
+        );
+        assert!(parse_login_response(r#"{"token":"short"}"#).is_err());
+    }
+
+    #[test]
+    fn extracts_cookie_domains() {
+        assert_eq!(cookie_domain("http://127.0.0.1:3000"), "127.0.0.1");
+        assert_eq!(cookie_domain("https://team.example/reva"), "team.example");
+        assert_eq!(cookie_domain("http://[::1]:8443"), "::1");
+    }
+
+    #[test]
+    fn builds_startup_state() {
+        let saved = LoginConfig {
+            server: "https://saved.example".to_string(),
+            username: "alice".to_string(),
+            password: "secret".to_string(),
+        };
+        let startup = build_startup(Some(saved.clone()), None, None, None);
+        assert_eq!(startup.server, "https://saved.example");
+        assert_eq!(startup.username, "alice");
+        assert_eq!(startup.password, "secret");
+        assert!(startup.remember);
+        assert!(startup.auto_login);
+
+        // Switching servers must not carry the saved password across.
+        let switched = build_startup(
+            Some(saved),
+            None,
+            None,
+            Some("https://other.example".to_string()),
+        );
+        assert_eq!(switched.server, "https://other.example");
+        assert!(switched.password.is_empty());
+        assert!(!switched.remember);
+        assert!(!switched.auto_login);
+
+        let legacy = build_startup(
+            None,
+            Some("http://legacy.example:3000".to_string()),
+            None,
+            None,
+        );
+        assert_eq!(legacy.server, "http://legacy.example:3000");
+        assert!(!legacy.auto_login);
+
+        let imported = build_startup(
+            None,
+            None,
+            Some(LoginConfig {
+                server: "http://imported.example:3000".to_string(),
+                username: "bob".to_string(),
+                password: "pw".to_string(),
+            }),
+            None,
+        );
+        assert_eq!(imported.username, "bob");
+        assert!(imported.auto_login);
     }
 
     #[test]

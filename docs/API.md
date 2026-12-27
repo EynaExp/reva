@@ -44,11 +44,12 @@ This notation lists field names; actual responses contain their values.
 | GET | `/api/docs` | This document as Markdown; authentication required |
 
 `GET /api/server/info` is public and reports `{ name, version, mode, web, clientLogin, captcha }`.
-For lightweight native clients that do not embed the web UI, `POST /api/auth/client/login`
-with `{ username, password, captchaId?, captcha? }` returns `{ token, user }` without setting
-a cookie. The 64-hex token is sent as `Authorization: Bearer <token>` like an API token, is
-invalidated by logout, and cannot create long-lived API tokens. When captcha is enabled, fetch
-a challenge from `GET /api/auth/captcha` first and pass its `id` and text. Changing the password
+For the native desktop client, `POST /api/auth/client/login` with `{ username, password }`
+returns `{ token, user }` without setting a cookie or requiring the interactive captcha; the
+per-account attempt throttle and request rate limits still apply. The 64-hex token is sent as
+`Authorization: Bearer <token>` like an API token, is invalidated by logout, and cannot create
+long-lived API tokens. The browser route `POST /api/auth/login` is unchanged and still requires
+the captcha challenge from `GET /api/auth/captcha` when captcha is enabled. Changing the password
 with a client-session bearer token returns a replacement `{ token }` and invalidates the old one.
 
 ## Upload and create a session
@@ -276,7 +277,8 @@ These routes require an admin cookie or admin Bearer token.
 | DELETE | `/api/admin/users/:id` | Deletes a user; cannot delete self or the last admin |
 
 `role` is `user` or `admin`. `policy` contains `mode` (`inherit`, `forced`,
-`allowed`), `model`, `allowedModels` (array of IDs), and `allowOwnKey` (boolean).
+`allowed`), `model`, `allowedModels` (array of IDs), and `allowOwnKey` (boolean, default
+`true` for regular users; send an explicit `false` to disable personal providers).
 When updating policy, send the full desired policy object. An omitted
 `maxSandboxes` keeps its current value on updates; 0 removes the online cap.
 The admin UI fills `allowedModels` from a checklist of models already added
