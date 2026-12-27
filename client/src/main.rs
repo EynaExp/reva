@@ -30,18 +30,34 @@ const DEFAULT_SERVER: &str = "http://127.0.0.1:3000";
 // never be visible inside the client window. showLogin() adds `is-entering` to
 // the login panel whenever the web app falls back to the signed-out state.
 const CLIENT_STYLE_SHEET: &str = r#"#loginView { display: none !important; }
-#userMenu .reva-scale-group { border-top: 1px solid #27272a; padding: 7px 12px 8px; }
-#userMenu .reva-scale-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-#userMenu .reva-scale-label { color: #71717a; font-size: 10px; font-weight: 600; letter-spacing: .04em; }
-#userMenu .reva-scale-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
-#userMenu .reva-scale-btn { height: 24px; padding: 0; border: 1px solid #3f3f46; border-radius: 5px; background: transparent; color: #d4d4d8; font: 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; }
-#userMenu .reva-scale-btn:hover { border-color: #71717a; color: #fafafa; }
-#userMenu .reva-scale-value { color: #d4d4d8; font-size: 11px; }
-html.light #userMenu .reva-scale-group { border-color: #e4e4e7; }
-html.light #userMenu .reva-scale-label { color: #71717a; }
-html.light #userMenu .reva-scale-btn { border-color: #d4d4d8; color: #52525b; }
-html.light #userMenu .reva-scale-btn:hover { border-color: #71717a; color: #18181b; }
-html.light #userMenu .reva-scale-value { color: #18181b; }
+#userMenu .reva-scale-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 12px; font-size: 12px; color: #d4d4d8; background: transparent; border: 0; text-align: left; cursor: pointer; }
+#userMenu .reva-scale-item:hover { background: #27272a; color: #fafafa; }
+#userMenu .reva-scale-item-value { color: #a1a1aa; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.reva-scale-panel { position: fixed; z-index: 2147483000; box-sizing: border-box; width: 224px; padding: 12px; border: 1px solid #27272a; border-radius: 10px; background: #18181b; color: #e4e4e7; box-shadow: 0 14px 36px rgba(0,0,0,.5); font-size: 12px; }
+.reva-scale-panel[hidden] { display: none; }
+.reva-scale-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.reva-scale-panel-title { color: #a1a1aa; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.reva-scale-panel-value { color: #f4f4f5; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.reva-scale-slider { width: 100%; margin: 0; accent-color: #34d399; cursor: pointer; }
+.reva-scale-presets { display: flex; gap: 4px; margin-top: 10px; }
+.reva-scale-preset { flex: 1; padding: 5px 0; border: 1px solid #3f3f46; border-radius: 5px; background: transparent; color: #d4d4d8; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; }
+.reva-scale-preset:hover, .reva-scale-preset.is-active { border-color: #71717a; background: #27272a; color: #fff; }
+.reva-scale-input-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.reva-scale-number { width: 100%; min-width: 0; box-sizing: border-box; padding: 5px 7px; border: 1px solid #27272a; border-radius: 5px; background: #09090b; color: #e4e4e7; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.reva-scale-number:focus { outline: none; border-color: #52525b; }
+.reva-scale-reset { flex: none; border: 0; background: transparent; color: #71717a; font-size: 10px; cursor: pointer; }
+.reva-scale-reset:hover { color: #e4e4e7; }
+html.light #userMenu .reva-scale-item { color: #18181b; }
+html.light #userMenu .reva-scale-item:hover { background: #e4e4e7; color: #09090b; }
+html.light #userMenu .reva-scale-item-value { color: #52525b; }
+html.light .reva-scale-panel { background: #ffffff; border-color: #e4e4e7; color: #18181b; box-shadow: 0 14px 36px rgba(24,24,27,.18); }
+html.light .reva-scale-panel-title { color: #71717a; }
+html.light .reva-scale-panel-value { color: #18181b; }
+html.light .reva-scale-preset { border-color: #d4d4d8; color: #52525b; }
+html.light .reva-scale-preset:hover, html.light .reva-scale-preset.is-active { border-color: #71717a; background: #e4e4e7; color: #09090b; }
+html.light .reva-scale-number { background: #fff; border-color: #d4d4d8; color: #18181b; }
+html.light .reva-scale-reset { color: #71717a; }
+html.light .reva-scale-reset:hover { color: #18181b; }
 "#;
 
 const LOGIN_WATCH_SCRIPT: &str = r#"(function(){
@@ -75,110 +91,173 @@ const CLIENT_SCALE_SCRIPT: &str = r#"(function(){
   if (window.__revaClientScale) return;
   window.__revaClientScale = true;
   var KEY = 'reva_client_scale';
-  var LEVELS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
-  var current = 1;
+  var MIN = 50, MAX = 200, STEP = 5;
+  var PRESETS = [75, 100, 125, 150];
+  var saved = 100, current = 100;
   try {
-    var saved = parseFloat(window.localStorage.getItem(KEY));
-    if (isFinite(saved) && saved >= 0.5 && saved <= 2) current = saved;
+    var stored = parseInt(window.localStorage.getItem(KEY), 10);
+    if (isFinite(stored) && stored >= MIN && stored <= MAX) { saved = stored; current = stored; }
   } catch (error) {}
-  var clamp = function(value){ return Math.min(2, Math.max(0.5, Math.round(value * 100) / 100)); };
-  var labelText = function(){ return Math.round(current * 100) + '%'; };
+  var clamp = function(value){ value = Math.round(Number(value)); if (!isFinite(value)) value = 100; return Math.min(MAX, Math.max(MIN, value)); };
+  var percent = function(){ return current + '%'; };
   var send = function(){
     try {
       if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function') {
-        window.chrome.webview.postMessage(JSON.stringify({ type: 'zoom', level: current }));
+        window.chrome.webview.postMessage(JSON.stringify({ type: 'zoom', level: current / 100 }));
         return;
       }
     } catch (error) {}
     try {
       var previous = document.title;
-      document.title = 'REVA_ZOOM:' + current;
+      document.title = 'REVA_ZOOM:' + (current / 100);
       setTimeout(function(){ if (document.title.indexOf('REVA_ZOOM:') === 0) document.title = previous; }, 0);
     } catch (error) {}
   };
+  var panel, item, itemValue, panelValue, slider, number, presets = [];
   var refresh = function(){
-    var value = document.querySelector('.reva-scale-value');
-    if (value) value.textContent = labelText();
+    if (itemValue) itemValue.textContent = percent();
+    if (panelValue) panelValue.textContent = percent();
+    if (slider && Number(slider.value) !== current) slider.value = String(current);
+    if (number && Number(number.value) !== current) number.value = String(current);
+    presets.forEach(function(button){ button.classList.toggle('is-active', Number(button.dataset.scale) === current); });
   };
-  var set = function(value){
-    current = clamp(value);
-    try { window.localStorage.setItem(KEY, String(current)); } catch (error) {}
-    send();
+  var preview = function(value){ current = clamp(value); send(); refresh(); };
+  var commit = function(value){
+    saved = clamp(value); current = saved;
+    try { window.localStorage.setItem(KEY, String(saved)); } catch (error) {}
+    send(); refresh();
+  };
+  var openPanel = function(){
+    if (!panel) return;
+    var rect = item ? item.getBoundingClientRect() : { left: 8, right: 8, top: 8, bottom: 8 };
+    var width = panel.offsetWidth || 224;
+    var height = panel.offsetHeight || 150;
+    var left = rect.left - width - 10;
+    if (left < 8) left = Math.min(Math.max(8, rect.right - width), window.innerWidth - width - 8);
+    var top = rect.top - 6;
+    if (top + height > window.innerHeight - 8) top = Math.max(8, window.innerHeight - height - 8);
+    panel.style.left = Math.max(8, left) + 'px';
+    panel.style.top = Math.max(8, top) + 'px';
+    panel.hidden = false;
     refresh();
   };
-  var step = function(direction){
-    var next = current;
-    if (direction > 0) {
-      for (var i = 0; i < LEVELS.length; i++) {
-        if (LEVELS[i] > current + 0.001) { next = LEVELS[i]; break; }
-      }
-      if (next === current) next = LEVELS[LEVELS.length - 1];
-    } else {
-      for (var j = LEVELS.length - 1; j >= 0; j--) {
-        if (LEVELS[j] < current - 0.001) { next = LEVELS[j]; break; }
-      }
-      if (next === current) next = LEVELS[0];
-    }
-    set(next);
+  var closePanel = function(){ if (panel) panel.hidden = true; };
+  var buildPanel = function(){
+    if (panel) return;
+    panel = document.createElement('div');
+    panel.className = 'reva-scale-panel';
+    panel.hidden = true;
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Scale');
+    var head = document.createElement('div');
+    head.className = 'reva-scale-panel-head';
+    var title = document.createElement('span');
+    title.className = 'reva-scale-panel-title';
+    title.textContent = 'Scale';
+    panelValue = document.createElement('span');
+    panelValue.className = 'reva-scale-panel-value';
+    panelValue.textContent = percent();
+    head.appendChild(title);
+    head.appendChild(panelValue);
+    slider = document.createElement('input');
+    slider.type = 'range';
+    slider.className = 'reva-scale-slider';
+    slider.min = String(MIN);
+    slider.max = String(MAX);
+    slider.step = String(STEP);
+    slider.value = String(current);
+    slider.setAttribute('aria-label', 'Scale percentage');
+    slider.addEventListener('input', function(){ preview(slider.value); });
+    slider.addEventListener('change', function(){ commit(slider.value); });
+    var presetRow = document.createElement('div');
+    presetRow.className = 'reva-scale-presets';
+    PRESETS.forEach(function(value){
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'reva-scale-preset';
+      button.dataset.scale = String(value);
+      button.textContent = value + '%';
+      button.addEventListener('mouseenter', function(){ preview(value); });
+      button.addEventListener('mouseleave', function(){ preview(saved); });
+      button.addEventListener('click', function(){ commit(value); });
+      presets.push(button);
+      presetRow.appendChild(button);
+    });
+    var inputRow = document.createElement('div');
+    inputRow.className = 'reva-scale-input-row';
+    number = document.createElement('input');
+    number.type = 'number';
+    number.className = 'reva-scale-number';
+    number.min = String(MIN);
+    number.max = String(MAX);
+    number.step = String(STEP);
+    number.value = String(current);
+    number.setAttribute('aria-label', 'Scale percentage');
+    number.addEventListener('change', function(){ commit(number.value); });
+    var reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'reva-scale-reset';
+    reset.textContent = 'Reset';
+    reset.addEventListener('click', function(){ commit(100); });
+    inputRow.appendChild(number);
+    inputRow.appendChild(reset);
+    panel.appendChild(head);
+    panel.appendChild(slider);
+    panel.appendChild(presetRow);
+    panel.appendChild(inputRow);
+    document.body.appendChild(panel);
   };
   var install = function(){
     var menu = document.getElementById('userMenu');
-    if (!menu || menu.querySelector('.reva-scale-group')) return;
-    var group = document.createElement('div');
-    group.className = 'reva-scale-group';
-    var head = document.createElement('div');
-    head.className = 'reva-scale-head';
-    var heading = document.createElement('span');
-    heading.className = 'reva-scale-label';
-    heading.textContent = 'Scale';
-    head.appendChild(heading);
-    var row = document.createElement('div');
-    row.className = 'reva-scale-row';
-    var smaller = document.createElement('button');
-    smaller.type = 'button';
-    smaller.className = 'reva-scale-btn';
-    smaller.title = 'Smaller (Ctrl+-)';
-    smaller.setAttribute('aria-label', 'Make the interface smaller');
-    smaller.textContent = '−';
-    var value = document.createElement('button');
-    value.type = 'button';
-    value.className = 'reva-scale-btn reva-scale-value';
-    value.title = 'Reset scale (Ctrl+0)';
-    value.setAttribute('aria-label', 'Reset scale to 100 percent');
-    value.textContent = labelText();
-    var bigger = document.createElement('button');
-    bigger.type = 'button';
-    bigger.className = 'reva-scale-btn';
-    bigger.title = 'Bigger (Ctrl++)';
-    bigger.setAttribute('aria-label', 'Make the interface bigger');
-    bigger.textContent = '+';
-    smaller.addEventListener('click', function(){ step(-1); });
-    value.addEventListener('click', function(){ set(1); });
-    bigger.addEventListener('click', function(){ step(1); });
-    row.appendChild(smaller);
-    row.appendChild(value);
-    row.appendChild(bigger);
-    group.appendChild(head);
-    group.appendChild(row);
+    if (!menu || document.getElementById('revaScaleItem')) return;
+    buildPanel();
+    item = document.createElement('button');
+    item.type = 'button';
+    item.id = 'revaScaleItem';
+    item.className = 'reva-scale-item';
+    item.setAttribute('aria-haspopup', 'dialog');
+    item.setAttribute('aria-expanded', 'false');
+    var label = document.createElement('span');
+    label.textContent = 'Scale';
+    itemValue = document.createElement('span');
+    itemValue.className = 'reva-scale-item-value';
+    itemValue.textContent = percent();
+    item.appendChild(label);
+    item.appendChild(itemValue);
+    item.addEventListener('click', function(event){
+      event.preventDefault();
+      event.stopPropagation();
+      var open = panel && !panel.hidden;
+      if (open) { closePanel(); item.setAttribute('aria-expanded', 'false'); return; }
+      menu.classList.add('hidden');
+      var menuBtn = document.getElementById('userMenuBtn');
+      if (menuBtn) menuBtn.setAttribute('aria-expanded', 'false');
+      openPanel();
+      item.setAttribute('aria-expanded', 'true');
+    });
     var logout = document.getElementById('menuLogoutBtn');
     var separator = logout ? logout.previousElementSibling : null;
-    if (separator && separator.classList && separator.classList.contains('border-t')) menu.insertBefore(group, separator);
-    else menu.appendChild(group);
+    if (separator && separator.classList && separator.classList.contains('border-t')) menu.insertBefore(item, separator);
+    else menu.appendChild(item);
+    refresh();
   };
   document.addEventListener('keydown', function(event){
+    if (event.key === 'Escape') { closePanel(); if (item) item.setAttribute('aria-expanded', 'false'); return; }
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     var code = event.code || '';
     var key = event.key || '';
-    if (code === 'NumpadAdd' || key === '+' || key === '=') { event.preventDefault(); event.stopPropagation(); step(1); }
-    else if (code === 'NumpadSubtract' || key === '-' || key === '_') { event.preventDefault(); event.stopPropagation(); step(-1); }
-    else if (code === 'Numpad0' || key === '0') { event.preventDefault(); event.stopPropagation(); set(1); }
+    if (code === 'NumpadAdd' || key === '+' || key === '=') { event.preventDefault(); event.stopPropagation(); commit((saved || 100) + 10); }
+    else if (code === 'NumpadSubtract' || key === '-' || key === '_') { event.preventDefault(); event.stopPropagation(); commit((saved || 100) - 10); }
+    else if (code === 'Numpad0' || key === '0') { event.preventDefault(); event.stopPropagation(); commit(100); }
   }, true);
+  document.addEventListener('click', function(event){ if (!panel || panel.hidden) return; if (panel.contains(event.target) || (item && item.contains(event.target))) return; closePanel(); if (item) item.setAttribute('aria-expanded', 'false'); }, true);
+  window.addEventListener('resize', function(){ if (panel && !panel.hidden) openPanel(); });
   var observer = new MutationObserver(function(){ install(); });
   if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true });
-  else document.addEventListener('DOMContentLoaded', function(){ install(); }, { once: true });
   install();
-  setTimeout(function(){ set(current); }, 50);
-})();"#;
+  setTimeout(function(){ commit(current); }, 50);
+})();
+"#;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct CliOptions {
