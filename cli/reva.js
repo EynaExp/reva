@@ -27,7 +27,7 @@ Usage:
 Options (web / server):
   --host <address>           Bind address (default: 127.0.0.1)
   --port <number>            TCP port (default: 3000)
-  --data-dir <path>          Team data directory (default: <app>/data)
+  --data-dir <path>          Team data directory (default: <app>/data or XDG data)
   --tls-cert <file>          PEM certificate for HTTPS
   --tls-key <file>           PEM private key for HTTPS
   --admin-user <name>        First-run admin username (default: admin)
@@ -135,6 +135,9 @@ export function parseArgs(argv) {
   if (!['web', 'server', 'client', 'help'].includes(options.command)) {
     throw new Error(`Unknown mode "${options.command}". Use web, server or client.`);
   }
+  if (options.serverUrl !== undefined && options.command !== 'client') {
+    throw new Error('Option --server can only be used with client mode.');
+  }
   if (options.command === 'client') {
     for (const [flag, key] of VALUE_FLAGS) {
       if (!CLIENT_FLAGS.has(key) && options[key] !== undefined) {
@@ -163,26 +166,41 @@ export function isLoopbackHost(host) {
   return normalized === 'localhost' || normalized === '::1' || normalized === '0:0:0:0:0:0:0:1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(normalized);
 }
 
-function readUsersFile(dataDir) {
-  const usersFile = path.join(dataDir, 'users.json');
-  let raw;
+function directoryIsWritable(dir) {
   try {
-    raw = fs.readFileSync(usersFile, 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  }
-  try {
-    return JSON.parse(raw);
+    return fs.statSync(dir).isDirectory() && (fs.accessSync(dir, fs.constants.W_OK), true);
   } catch {
-    // Let server/auth.js report the corrupt users file with its full message.
-    return null;
+    return false;
   }
 }
 
+/**
+ * The checkout, Docker image and per-user tarball install can keep team data
+ * under <app>/data. A system package lives under a read-only prefix such as
+ * /opt/reva, so fall back to the user's XDG data directory instead of failing
+ * with EACCES on startup.
+ */
+export function resolveDefaultDataDir({ env = process.env, root = PACKAGE_ROOT } = {}) {
+  const appData = path.join(root, 'data');
+  let writable = false;
+  try {
+    const stat = fs.statSync(appData);
+    writable = stat.isDirectory() && (fs.accessSync(appData, fs.constants.W_OK), true);
+  } catch (error) {
+    if (error.code === 'ENOENT') writable = directoryIsWritable(root);
+  }
+  if (writable) return appData;
+  const xdgDataHome = String(env.XDG_DATA_HOME || '').trim();
+  if (xdgDataHome) return path.join(path.resolve(xdgDataHome), 'reva');
+  const home = String(env.HOME || '').trim();
+  if (home) return path.join(path.resolve(home), '.local', 'share', 'reva');
+  return appData;
+}
+
 export function needsAdminBootstrap(dataDir) {
-  const users = readUsersFile(dataDir);
-  return Array.isArray(users) && users.length === 0;
+  // server/auth.js treats an existing (even empty or corrupt) users.json as
+  // identity storage that must be repaired, never silently recreated.
+  return !fs.existsSync(path.join(dataDir, 'users.json'));
 }
 
 /** Prompt on a TTY without echoing the password. */
@@ -244,48 +262,51 @@ export async function prepareTeamAdmin({
   input = process.stdin,
   output = process.stdout,
 } = {}) {
-  const resolvedDataDir = path.resolve(dataDir || env.REVA_DATA_DIR || path.join(PACKAGE_ROOT, 'data'));
+  const resolvedDataDir = path.resolve(
+    dataDir || env.REVA_DATA_DIR || resolveDefaultDataDir({ env })
+  );
   fs.mkdirSync(resolvedDataDir, { recursive: true });
   const username = String(adminUser || env.REVA_ADMIN_USER || 'admin').trim() || 'admin';
-  if (username.length > 100) throw new Error('Admin username must be at most 100 characters.');
 
-  const existing = readUsersFile(resolvedDataDir);
-  const hasUsers = Array.isArray(existing) && existing.length > 0;
-  const passwordFromEnv = env.ADMIN_PASSWORD || env.REVA_ADMIN_PASSWORD || '';
-  if (passwordFromEnv && passwordFromEnv.length < 12) {
-    throw new Error('ADMIN_PASSWORD must be at least 12 characters.');
-  }
+  const usersFile = path.join(resolvedDataDir, 'users.json');
+  const usersFileExists = fs.existsSync(usersFile);
+  const bootstrap = !usersFileExists;
+  let password = '';
 
-  let password = adminPassword || passwordFromEnv || '';
-  if (password && password.length < 12) {
-    throw new Error('Admin password must be at least 12 characters.');
-  }
-
-  if (!hasUsers && !password && interactive) {
-    output.write('\nCreate the first team server admin account.\n');
-    for (let attempt = 0; attempt < 5 && !password; attempt++) {
-      const first = await promptHidden(`Admin password for "${username}" (12+ characters): `, { input, output });
-      if (first.length < 12) {
-        output.write('Password must be at least 12 characters. Try again.\n');
-        continue;
-      }
-      const second = await promptHidden('Confirm admin password: ', { input, output });
-      if (first !== second) {
-        output.write('Passwords did not match. Try again.\n');
-        continue;
-      }
-      password = first;
+  if (bootstrap) {
+    if (username.length > 100) throw new Error('Admin username must be at most 100 characters.');
+    const passwordFromEnv = env.ADMIN_PASSWORD || env.REVA_ADMIN_PASSWORD || '';
+    password = adminPassword || passwordFromEnv || '';
+    if (password && password.length < 12) {
+      throw new Error('Admin password must be at least 12 characters.');
     }
-    if (!password) throw new Error('Admin account was not created.');
-    output.write('\n');
+
+    if (!password && interactive) {
+      output.write('\nCreate the first team server admin account.\n');
+      for (let attempt = 0; attempt < 5 && !password; attempt++) {
+        const first = await promptHidden(`Admin password for "${username}" (12+ characters): `, { input, output });
+        if (first.length < 12) {
+          output.write('Password must be at least 12 characters. Try again.\n');
+          continue;
+        }
+        const second = await promptHidden('Confirm admin password: ', { input, output });
+        if (first !== second) {
+          output.write('Passwords did not match. Try again.\n');
+          continue;
+        }
+        password = first;
+      }
+      if (!password) throw new Error('Admin account was not created.');
+      output.write('\n');
+    }
   }
 
   return {
     dataDir: resolvedDataDir,
     username,
     password,
-    bootstrap: !hasUsers,
-    usersFile: path.join(resolvedDataDir, 'users.json'),
+    bootstrap,
+    usersFile,
   };
 }
 
@@ -425,7 +446,7 @@ async function runTeamMode(options, { env = process.env, stdout = process.stdout
   } else if (admin.bootstrap && (admin.password || env.ADMIN_PASSWORD || env.REVA_ADMIN_PASSWORD)) {
     lines.push(`  Admin:       ${admin.username} (password supplied during setup)`);
   } else {
-    lines.push(`  Accounts:    ${admin.username}${admin.bootstrap ? '' : ' (existing team accounts)'}`);
+    lines.push('  Accounts:    existing team accounts');
   }
   if (mode === 'web') lines.push('  Desktop client: point REVA Client at the team server address above.');
   lines.push('');

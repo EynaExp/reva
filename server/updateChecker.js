@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO = process.env.REVA_REPO || 'EynaExp/reva';
-const STATE_FILE = path.resolve(__dirname, '..', 'data', 'update_state.json');
+const STATE_FILE = path.join(process.env.REVA_DATA_DIR || path.resolve(__dirname, '..', 'data'), 'update_state.json');
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 function readState() {

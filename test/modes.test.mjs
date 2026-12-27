@@ -145,7 +145,28 @@ test('bearer sessions can use the API, admin routes, and logout; CSRF stays on c
   });
   assert.equal(forbidden.status, 403);
 
+  // A bearer client that changes its own password gets a replacement token.
+  const changedPassword = await json('/api/auth/change-password', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${userLogin.body.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ currentPassword: 'analyst-password-123', newPassword: 'analyst-new-password-123' }),
+  });
+  assert.equal(changedPassword.status, 200);
+  assert.match(changedPassword.body.token, /^[a-f0-9]{64}$/);
+  assert.equal((await json('/api/auth/me', { headers: { authorization: `Bearer ${userLogin.body.token}` } })).status, 401);
+  assert.equal((await json('/api/auth/me', { headers: { authorization: `Bearer ${changedPassword.body.token}` } })).status, 200);
+
   const admin = auth.listUsers().find((user) => user.role === 'admin');
+  // Logout with both a cookie and a bearer token invalidates both sessions.
+  const dualCookie = auth.createSession(admin.id);
+  const dualBearer = auth.createSession(admin.id);
+  const dualLogout = await json('/api/auth/logout', {
+    method: 'POST',
+    headers: { cookie: `reva_session=${dualCookie}`, authorization: `Bearer ${dualBearer}` },
+  });
+  assert.equal(dualLogout.status, 200);
+  assert.equal((await json('/api/auth/me', { headers: { cookie: `reva_session=${dualCookie}` } })).status, 401);
+  assert.equal((await json('/api/auth/me', { headers: { authorization: `Bearer ${dualBearer}` } })).status, 401);
   const cookie = `reva_session=${auth.createSession(admin.id)}; reva_csrf=modes-csrf`;
   const noCsrf = await json('/api/admin/users', {
     method: 'POST',
@@ -250,6 +271,27 @@ test('auth bootstrap honors REVA_ADMIN_USER and rejects short env passwords', ()
   }
 });
 
+test('update state follows REVA_DATA_DIR instead of the application tree', () => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reva-update-state-'));
+  try {
+    fs.writeFileSync(path.join(stateDir, 'update_state.json'), JSON.stringify({
+      available: true, latestSha: 'abc123', latestDate: '', htmlUrl: 'https://example.test', checkedAt: 'now', error: '',
+    }));
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', "const { getUpdateStatus } = await import('./server/updateChecker.js'); console.log(JSON.stringify(getUpdateStatus()));"], {
+      cwd: root,
+      env: { ...process.env, REVA_DATA_DIR: stateDir },
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const status = JSON.parse(result.stdout.trim().split('\n').pop());
+    assert.equal(status.available, true);
+    assert.equal(status.latestSha, 'abc123');
+  } finally {
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
 test('CLI argument parsing covers web, server and client modes', () => {
   assert.equal(cli.parseArgs([]).command, 'web');
   const server = cli.parseArgs(['server', '--host', '0.0.0.0', '--port', '8080', '--data-dir', '/tmp/reva-data']);
@@ -270,6 +312,9 @@ test('CLI argument parsing covers web, server and client modes', () => {
   assert.deepEqual(client.clientArgs, ['--debug']);
 
   assert.equal(cli.parseArgs(['client', '--server=http://host:1']).serverUrl, 'http://host:1');
+  assert.equal(cli.parseArgs(['client', '-s', 'http://host:2']).serverUrl, 'http://host:2');
+  assert.throws(() => cli.parseArgs(['--server', 'http://host:1']), /client mode/);
+  assert.throws(() => cli.parseArgs(['web', '--server', 'http://host:1']), /client mode/);
   assert.throws(() => cli.parseArgs(['desktop']), /Unknown mode/);
   assert.throws(() => cli.parseArgs(['server', '--nope']), /Unknown option/);
   assert.throws(() => cli.parseArgs(['server', '--port']), /needs a value/);
@@ -381,11 +426,63 @@ test('prepareTeamAdmin supports non-interactive env, existing data and rejects s
       /12 characters/
     );
 
+    // An explicit valid password overrides a stale short environment value.
+    const explicit = await cli.prepareTeamAdmin({
+      dataDir,
+      env: { ADMIN_PASSWORD: 'short' },
+      adminPassword: 'explicit-admin-pass-123',
+      interactive: false,
+    });
+    assert.equal(explicit.bootstrap, true);
+    assert.equal(explicit.password, 'explicit-admin-pass-123');
+
+    assert.equal(cli.needsAdminBootstrap(dataDir), true);
     fs.writeFileSync(path.join(dataDir, 'users.json'), JSON.stringify([{ id: 'x', username: 'existing' }]));
-    const existing = await cli.prepareTeamAdmin({ dataDir, env: {}, interactive: false });
+    assert.equal(cli.needsAdminBootstrap(dataDir), false);
+    // Existing identity storage ignores first-run password variables.
+    const existing = await cli.prepareTeamAdmin({
+      dataDir,
+      env: { ADMIN_PASSWORD: 'short', REVA_ADMIN_USER: 'x'.repeat(101) },
+      interactive: false,
+    });
     assert.equal(existing.bootstrap, false);
+    assert.equal(existing.password, '');
+
+    // An existing empty or corrupt users.json is never silently bootstrapped.
+    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reva-admin-empty-'));
+    try {
+      fs.writeFileSync(path.join(emptyDir, 'users.json'), '[]');
+      assert.equal(cli.needsAdminBootstrap(emptyDir), false);
+      const empty = await cli.prepareTeamAdmin({ dataDir: emptyDir, env: { ADMIN_PASSWORD: 'short' }, interactive: false });
+      assert.equal(empty.bootstrap, false);
+      assert.equal(empty.password, '');
+    } finally {
+      fs.rmSync(emptyDir, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('default data directory falls back when the app prefix is not writable', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reva-data-dir-'));
+  try {
+    const appRoot = path.join(tempDir, 'app');
+    fs.mkdirSync(appRoot);
+    assert.equal(cli.resolveDefaultDataDir({ env: {}, root: appRoot }), path.join(appRoot, 'data'));
+
+    const fileRoot = path.join(tempDir, 'not-a-directory');
+    fs.writeFileSync(fileRoot, 'x');
+    assert.equal(
+      cli.resolveDefaultDataDir({ env: { HOME: tempDir }, root: fileRoot }),
+      path.join(tempDir, '.local', 'share', 'reva')
+    );
+    assert.equal(
+      cli.resolveDefaultDataDir({ env: { HOME: tempDir, XDG_DATA_HOME: path.join(tempDir, 'xdg') }, root: fileRoot }),
+      path.join(tempDir, 'xdg', 'reva')
+    );
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
 

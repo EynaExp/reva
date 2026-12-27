@@ -133,9 +133,9 @@ npm run client:build         # build the native client from a checkout
 node bin/reva.js client      # native REVA Client window
 ```
 
-The native client opens a lightweight desktop window that displays the exact REVA web interface served by the team server. On first launch enter the server address (or pass `--server`); the usual REVA sign-in screen handles username and password. It needs GTK 3 and WebKit2GTK 4.0/4.1 at runtime.
+The native client opens a lightweight desktop window that displays the exact REVA web interface served by the team server. On first launch enter the server address (or pass `--server`); the usual REVA sign-in screen handles username and password. It needs GTK 3 and WebKit2GTK 4.0/4.1 at runtime. Running from source or the packages requires Node.js 22.13 or newer.
 
-`reva web` and `reva server` create the first admin account before accepting logins (interactive on a TTY, or via `--admin-password` / `ADMIN_PASSWORD`), and both serve the team API and web UI. Build a Linux package containing the server, CLI and native client with `npm run package:linux`; it writes both a tarball and a `.deb` installer to `dist/`.
+`reva web` and `reva server` create the first admin account before accepting logins (interactive on a TTY, or via `--admin-password` / `ADMIN_PASSWORD`), and both serve the team API and web UI. Team data defaults to `<app>/data` when that directory is writable, or to `$XDG_DATA_HOME/reva` (normally `~/.local/share/reva`) for read-only system installs. Build a Linux package containing the server, CLI and native client with `npm run package:linux`; it writes both a tarball and a `.deb` installer to `dist/`.
 
 ## Documentation
 

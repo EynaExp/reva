@@ -16,6 +16,8 @@ type GtkWindowSetTitle = unsafe extern "C" fn(*mut c_void, *const c_char);
 type GtkWindowSetDefaultSize = unsafe extern "C" fn(*mut c_void, c_int, c_int);
 type GtkWindowResize = unsafe extern "C" fn(*mut c_void, c_int, c_int);
 type GtkWindowSetPosition = unsafe extern "C" fn(*mut c_void, c_int);
+type GtkWindowSetDefaultIconFromFile =
+    unsafe extern "C" fn(*const c_char, *mut *mut c_void) -> c_int;
 type GtkContainerAdd = unsafe extern "C" fn(*mut c_void, *mut c_void);
 type GtkBoxNew = unsafe extern "C" fn(c_int, c_int) -> *mut c_void;
 type GtkBoxPackStart = unsafe extern "C" fn(*mut c_void, *mut c_void, c_int, c_int, c_uint);
@@ -68,6 +70,7 @@ pub struct Api {
     pub gtk_window_set_default_size: GtkWindowSetDefaultSize,
     pub gtk_window_resize: GtkWindowResize,
     pub gtk_window_set_position: GtkWindowSetPosition,
+    pub gtk_window_set_default_icon_from_file: GtkWindowSetDefaultIconFromFile,
     pub gtk_container_add: GtkContainerAdd,
     pub gtk_box_new: GtkBoxNew,
     pub gtk_box_pack_start: GtkBoxPackStart,
@@ -172,6 +175,7 @@ impl Api {
             gtk_window_set_default_size: "gtk_window_set_default_size",
             gtk_window_resize: "gtk_window_resize",
             gtk_window_set_position: "gtk_window_set_position",
+            gtk_window_set_default_icon_from_file: "gtk_window_set_default_icon_from_file",
             gtk_container_add: "gtk_container_add",
             gtk_box_new: "gtk_box_new",
             gtk_box_pack_start: "gtk_box_pack_start",
@@ -230,6 +234,7 @@ impl Api {
             gtk_window_set_default_size,
             gtk_window_resize,
             gtk_window_set_position,
+            gtk_window_set_default_icon_from_file,
             gtk_container_add,
             gtk_box_new,
             gtk_box_pack_start,

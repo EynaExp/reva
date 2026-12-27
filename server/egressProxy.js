@@ -58,6 +58,22 @@ async function guard(host, config, kind) {
     }
 }
 
+/** Stop the proxy and close any active tunnel connections. */
+export function stopEgressProxy() {
+  const instance = server;
+  server = null;
+  if (!instance) return Promise.resolve();
+  return new Promise((resolve) => {
+    try {
+      instance.close(() => resolve());
+      instance.closeIdleConnections?.();
+      instance.closeAllConnections?.();
+    } catch {
+      resolve();
+    }
+  });
+}
+
 /** Start the proxy once. Sandboxes reach it through host.docker.internal. */
 export function startEgressProxy() {
   const config = getEgressConfig();

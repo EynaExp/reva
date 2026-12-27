@@ -80,6 +80,74 @@ fn parse_cli(args: &[String]) -> Result<CliOptions, String> {
     Ok(options)
 }
 
+fn validate_server_port(port: &str) -> Result<(), String> {
+    if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) {
+        return Err("Server port must be a number from 1 to 65535.".to_string());
+    }
+    match port.parse::<u16>() {
+        Ok(0) | Err(_) => Err("Server port must be a number from 1 to 65535.".to_string()),
+        Ok(_) => Ok(()),
+    }
+}
+
+fn validate_server_authority(authority: &str) -> Result<(), String> {
+    if authority.is_empty() || authority.starts_with(':') {
+        return Err("Server address is missing a host name.".to_string());
+    }
+    if authority.contains('@') {
+        return Err("Server address must not include a username or password.".to_string());
+    }
+    if let Some(after_open) = authority.strip_prefix('[') {
+        let end = after_open
+            .find(']')
+            .ok_or_else(|| "Server address has an invalid IPv6 host.".to_string())?;
+        if end == 0 {
+            return Err("Server address is missing a host name.".to_string());
+        }
+        let remainder = &after_open[end + 1..];
+        if remainder.is_empty() {
+            return Ok(());
+        }
+        let port = remainder
+            .strip_prefix(':')
+            .ok_or_else(|| "Server address has an invalid IPv6 host.".to_string())?;
+        return validate_server_port(port);
+    }
+    if authority.contains('[') || authority.contains(']') {
+        return Err("Server address has an invalid host.".to_string());
+    }
+    if authority.matches(':').count() > 1 {
+        return Err("IPv6 server addresses must be wrapped in brackets.".to_string());
+    }
+    if let Some((host, port)) = authority.rsplit_once(':') {
+        if host.is_empty() {
+            return Err("Server address is missing a host name.".to_string());
+        }
+        validate_server_port(port)?;
+    }
+    Ok(())
+}
+
+fn url_origin(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split('/').next().unwrap_or("");
+    if scheme.is_empty() || authority.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{}://{}",
+        scheme.to_ascii_lowercase(),
+        authority.to_ascii_lowercase()
+    ))
+}
+
+fn is_same_origin(base: &str, target: &str) -> bool {
+    match (url_origin(base), url_origin(target)) {
+        (Some(base), Some(target)) => base == target,
+        _ => false,
+    }
+}
+
 /// Accept host[:port], http://host:port and https://host:port, returning a
 /// normalized base URL without a trailing slash.
 fn normalize_server_url(input: &str) -> Result<String, String> {
@@ -109,10 +177,8 @@ fn normalize_server_url(input: &str) -> Result<String, String> {
     if rest.is_empty() {
         return Err("Enter a server address like http://127.0.0.1:3000.".to_string());
     }
-    let host = rest.split('/').next().unwrap_or("");
-    if host.is_empty() || host.starts_with(':') {
-        return Err("Server address is missing a host name.".to_string());
-    }
+    let authority = rest.split('/').next().unwrap_or("");
+    validate_server_authority(authority)?;
     Ok(format!("{scheme}://{rest}"))
 }
 
@@ -140,6 +206,48 @@ fn save_server_url(path: &Path, url: &str) -> std::io::Result<()> {
         fs::create_dir_all(parent)?;
     }
     fs::write(path, format!("{url}\n"))
+}
+
+fn find_icon_path() -> Option<PathBuf> {
+    if let Ok(custom) = env::var("REVA_CLIENT_ICON") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() && Path::new(trimmed).is_file() {
+            return Some(PathBuf::from(trimmed));
+        }
+    }
+    let mut candidates = Vec::new();
+    if let Ok(exe) = env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            // Installed layout: <prefix>/bin/reva-client and <prefix>/share/reva-client.png.
+            candidates.push(dir.join("../share/reva-client.png"));
+            // Checkout layout: client/target/<profile>/reva-client plus client/assets.
+            let assets = dir.join("../../assets/hicolor");
+            for size in ["256x256", "512x512", "128x128", "64x64"] {
+                candidates.push(assets.join(size).join("apps").join("reva-client.png"));
+            }
+        }
+    }
+    if let Ok(cwd) = env::current_dir() {
+        candidates.push(cwd.join("client/assets/hicolor/256x256/apps/reva-client.png"));
+    }
+    let data_home = env::var("XDG_DATA_HOME")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var("HOME")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .map(|home| PathBuf::from(home).join(".local").join("share"))
+        });
+    if let Some(data) = data_home {
+        candidates.push(data.join("icons/hicolor/512x512/apps/reva-client.png"));
+        candidates.push(data.join("icons/hicolor/256x256/apps/reva-client.png"));
+    }
+    candidates.push(PathBuf::from(
+        "/usr/share/icons/hicolor/256x256/apps/reva-client.png",
+    ));
+    candidates.into_iter().find(|path| path.is_file())
 }
 
 fn downloads_dir() -> Option<PathBuf> {
@@ -402,6 +510,21 @@ extern "C" fn on_create(
             return ptr::null_mut();
         }
         let uri = CStr::from_ptr(uri_pointer).to_string_lossy().into_owned();
+        if is_same_origin(&state.current_url, &uri) {
+            // Same-origin pages such as the API documentation need the team
+            // server session cookie, so show them in a REVA window instead of
+            // handing them to an unauthenticated external browser.
+            let webview = (state.api.webkit_web_view_new)();
+            let window = (state.api.gtk_window_new)(0);
+            let title = cstr("REVA");
+            (state.api.gtk_window_set_title)(window, title.as_ptr());
+            (state.api.gtk_window_set_default_size)(window, 980, 720);
+            (state.api.gtk_container_add)(window, webview);
+            (state.api.gtk_widget_show_all)(window);
+            let target = cstr(&uri);
+            (state.api.webkit_web_view_load_uri)(webview, target.as_ptr());
+            return webview;
+        }
         if uri.starts_with("http://") || uri.starts_with("https://") {
             let _ = Command::new("xdg-open").arg(uri).spawn();
         }
@@ -470,8 +593,13 @@ fn run_gui(
     let mut argc = pointers.len() as c_int;
     pointers.push(ptr::null_mut());
     let mut argv = pointers.as_mut_ptr();
+    let icon_path = find_icon_path();
     unsafe {
         (api.gtk_init)(&mut argc, &mut argv);
+        if let Some(path) = icon_path {
+            let icon = cstr(&path.to_string_lossy());
+            (api.gtk_window_set_default_icon_from_file)(icon.as_ptr(), ptr::null_mut());
+        }
     }
 
     let state = Box::into_raw(Box::new(AppState {
@@ -658,6 +786,29 @@ mod tests {
         assert!(normalize_server_url("http://").is_err());
         assert!(normalize_server_url("http://host with space").is_err());
         assert!(normalize_server_url("http://host?x=1").is_err());
+        assert!(normalize_server_url("http://host:0").is_err());
+        assert!(normalize_server_url("http://host:70000").is_err());
+        assert!(normalize_server_url("http://host:abc").is_err());
+        assert!(normalize_server_url("http://host:3000:4000").is_err());
+        assert!(normalize_server_url("http://user:pass@host").is_err());
+        assert!(normalize_server_url("http://[::1").is_err());
+        assert!(normalize_server_url("http://[::1]junk").is_err());
+        assert_eq!(
+            normalize_server_url("[::1]:8443").unwrap(),
+            "http://[::1]:8443"
+        );
+    }
+
+    #[test]
+    fn detects_same_origin_links() {
+        let base = "http://team.example:3000";
+        assert!(is_same_origin(base, "http://team.example:3000/api/docs"));
+        assert!(is_same_origin(base, "HTTP://TEAM.EXAMPLE:3000/"));
+        assert!(!is_same_origin(base, "http://team.example:3001/api/docs"));
+        assert!(!is_same_origin(base, "https://team.example:3000/api/docs"));
+        assert!(!is_same_origin(base, "http://team.example:3000.evil.test/"));
+        assert!(!is_same_origin(base, "not a url"));
+        assert!(!is_same_origin("", "http://team.example:3000/"));
     }
 
     #[test]

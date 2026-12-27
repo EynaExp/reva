@@ -242,20 +242,33 @@ export function createSession(userId) {
   return token;
 }
 
-export function destroySession(req) {
-  const token = getToken(req);
-  if (token) sessions.delete(token);
-}
-
-export function getToken(req) {
+function readCookieToken(req) {
   const header = req.headers.cookie || '';
   for (const part of header.split(';')) {
     const [name, ...rest] = part.trim().split('=');
     if (name === COOKIE_NAME) return rest.join('=');
   }
+  return null;
+}
+
+function readBearerSessionToken(req) {
   // Native clients send their session token as Authorization: Bearer.
   const bearer = /^Bearer\s+([a-f0-9]{64})$/i.exec(req.headers.authorization || '');
   return bearer ? bearer[1] : null;
+}
+
+export function destroySession(req) {
+  // A request can carry both a browser cookie and an explicit bearer token.
+  // Invalidate both so logout never leaves a usable session behind.
+  const tokens = new Set([readCookieToken(req), readBearerSessionToken(req)].filter(Boolean));
+  for (const token of tokens) sessions.delete(token);
+}
+
+export function getToken(req) {
+  // An explicit Authorization header takes precedence over cookies, matching
+  // authMiddleware's rule that a bad bearer must never fall back to a cookie.
+  if (req.headers.authorization !== undefined) return readBearerSessionToken(req);
+  return readCookieToken(req);
 }
 
 function userForSessionToken(token) {
@@ -397,7 +410,7 @@ export function updateUser(id, changes = {}) {
   if (changes.password) {
     user.passwordHash = hashPassword(changes.password);
     invalidateUserSessions(user.id);
-    if (user.role === 'admin' && !process.env.ADMIN_PASSWORD) {
+    if (user.role === 'admin') {
       try { fs.rmSync(BOOTSTRAP_PASSWORD_FILE, { force: true }); } catch { /* best effort */ }
     }
   }
@@ -486,7 +499,7 @@ export function changeOwnPassword(user, currentPassword, newPassword) {
   validateNewPassword(newPassword);
   user.passwordHash = hashPassword(newPassword);
   invalidateUserSessions(user.id);
-  if (user.role === 'admin' && !process.env.ADMIN_PASSWORD) {
+  if (user.role === 'admin') {
     try { fs.rmSync(BOOTSTRAP_PASSWORD_FILE, { force: true }); } catch { /* best effort */ }
   }
   persistUsers();

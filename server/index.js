@@ -27,7 +27,7 @@ import { generateCaptcha, verifyCaptcha, captchaEnabled } from './captcha.js';
 import { sanitizeFilename, sanitizeRelativePath, uniqueRelativePath, formatBytes } from './fileUtils.js';
 import { csrfMiddleware, originMiddleware, rateLimitMiddleware, newCsrfToken, csrfTokenForRequest, CSRF_COOKIE } from './security.js';
 import { audit, readAudit } from './audit.js';
-import { startEgressProxy, readEgressLog } from './egressProxy.js';
+import { startEgressProxy, stopEgressProxy, readEgressLog } from './egressProxy.js';
 import { createJobManager, jobPayload } from './askJobs.js';
 import { findEvidence, selectAnswerVersion } from './analysisRecords.js';
 import { buildFindingsReport, normalizeFindingMetadata } from './findingsReport.js';
@@ -592,7 +592,14 @@ app.post('/api/auth/change-password', (req, res) => {
   try {
     changeOwnPassword(req.user, currentPassword, newPassword);
     // Password changes invalidate every previous token. Issue one fresh token
-    // so the account owner is not stranded with a stale browser cookie.
+    // so the account owner is not stranded with a stale credential.
+    if (req.authType === 'bearer') {
+      if (req.authMethod === 'client-session') {
+        const token = createSession(req.user.id);
+        return res.json({ ok: true, token });
+      }
+      return res.json({ ok: true });
+    }
     const token = createSession(req.user.id);
     const csrfToken = newCsrfToken();
     res.cookie(cookieName, token, cookieOptions);
@@ -2251,26 +2258,37 @@ export async function startRevaServer({
 
   let server;
   let scheme = 'http';
-  if (tlsCert || tlsKey) {
-    if (!tlsCert || !tlsKey) throw new Error('Both --tls-cert and --tls-key are required for HTTPS.');
-    scheme = 'https';
-    server = https.createServer({ cert: readFileSync(tlsCert), key: readFileSync(tlsKey) }, app);
-  } else {
-    server = http.createServer(app);
-  }
+  try {
+    if (tlsCert || tlsKey) {
+      if (!tlsCert || !tlsKey) throw new Error('Both --tls-cert and --tls-key are required for HTTPS.');
+      scheme = 'https';
+      server = https.createServer({ cert: readFileSync(tlsCert), key: readFileSync(tlsKey) }, app);
+    } else {
+      server = http.createServer(app);
+    }
 
-  await new Promise((resolve, reject) => {
-    const onError = (err) => reject(err);
-    server.once('error', onError);
-    server.listen(port, host, () => {
-      server.off('error', onError);
-      resolve();
+    await new Promise((resolve, reject) => {
+      const onError = (err) => reject(err);
+      server.once('error', onError);
+      server.listen(port, host, () => {
+        server.off('error', onError);
+        resolve();
+      });
     });
-  });
+  } catch (error) {
+    if (idleTimer) {
+      clearInterval(idleTimer);
+      idleTimer = null;
+    }
+    await cleanupAll();
+    await stopEgressProxy();
+    throw error;
+  }
 
   const address = server.address();
   const actualPort = address && typeof address === 'object' ? address.port : port;
-  const displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  let displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  if (displayHost.includes(':') && !displayHost.startsWith('[')) displayHost = `[${displayHost}]`;
   const url = `${scheme}://${displayHost}:${actualPort}`;
   console.log(`REVA ${MODE} server listening on ${url} (team server API enabled)`);
   return { server, url, host, port: actualPort, scheme, mode: MODE };
@@ -2281,10 +2299,19 @@ export async function stopRevaServer(runtime) {
     clearInterval(idleTimer);
     idleTimer = null;
   }
-  await cleanupAll();
   if (runtime?.server) {
-    await new Promise((resolve) => runtime.server.close(resolve));
+    await new Promise((resolve) => {
+      try {
+        runtime.server.close(() => resolve());
+        runtime.server.closeIdleConnections?.();
+        runtime.server.closeAllConnections?.();
+      } catch {
+        resolve();
+      }
+    });
   }
+  await cleanupAll();
+  await stopEgressProxy();
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

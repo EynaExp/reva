@@ -48,7 +48,8 @@ For lightweight native clients that do not embed the web UI, `POST /api/auth/cli
 with `{ username, password, captchaId?, captcha? }` returns `{ token, user }` without setting
 a cookie. The 64-hex token is sent as `Authorization: Bearer <token>` like an API token, is
 invalidated by logout, and cannot create long-lived API tokens. When captcha is enabled, fetch
-a challenge from `GET /api/auth/captcha` first and pass its `id` and text.
+a challenge from `GET /api/auth/captcha` first and pass its `id` and text. Changing the password
+with a client-session bearer token returns a replacement `{ token }` and invalidates the old one.
 
 ## Upload and create a session
 

@@ -115,7 +115,7 @@ Git checkout. Set `REVA_DIR` to choose another directory and `REVA_BRANCH` to ch
 a branch for a fresh install (default `master`). Without a signed-in GitHub CLI,
 the installer uses Git with your configured repository access.
 
-## Run locally with Node.js 22+
+## Run locally with Node.js 22.13+
 
 Docker is also required for the session sandboxes.
 
@@ -144,7 +144,9 @@ either one. On first start the CLI asks for an admin password on a TTY (or uses
 `ADMIN_PASSWORD` / `--admin-password`; `REVA_ADMIN_USER` / `--admin-user` chooses the
 username). Use `--host`, `--port`, `--data-dir`, and optionally
 `--tls-cert`/`--tls-key` for HTTPS. Binding a non-loopback address without TLS prints
-a warning.
+a warning. Team data defaults to `<app>/data` when writable (checkout, Docker and
+tarball installs) and to `$XDG_DATA_HOME/reva` / `~/.local/share/reva` when the app
+prefix is read-only (system `.deb` installs).
 
 `node bin/reva.js client` launches a small GTK 3 window using the system
 WebKit2GTK 4.0/4.1 runtime. It asks for the server address first (or accepts
@@ -162,9 +164,13 @@ npm run package:linux
 ```
 
 This writes `dist/reva-<version>-linux-<arch>.tar.gz` (with an `install.sh`) and,
-when `dpkg-deb` is available, `dist/reva_<version>_<arch>.deb`. The Rust client
+when `dpkg-deb` is available, `dist/reva_<version>_<arch>.deb`. Both include the
+server, CLI and native client. Node.js 22.13+ is required at runtime. The Rust client
 builds without WebKit/GTK development headers because it loads the desktop
 libraries at runtime; end users need GTK 3 and WebKit2GTK 4.0/4.1 installed.
+The packages install the REVA Client logo in the hicolor icon theme, add an
+application-menu entry, and place a launcher shortcut on the installing user's
+desktop when a Desktop directory exists.
 
 ### Zword and REA
 
