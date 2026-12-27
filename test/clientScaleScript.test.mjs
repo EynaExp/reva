@@ -142,9 +142,14 @@ test('the client scale script installs a menu, shortcuts and native zoom message
   assert.equal(value.textContent, '100%');
   assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1 });
 
-  click(group.querySelector('.reva-scale-btn:last-of-type') || group.querySelectorAll('.reva-scale-btn')[1]);
+  const buttons = group.querySelectorAll('.reva-scale-btn');
+  assert.equal(buttons.length, 3, 'scale shows smaller, value and bigger buttons');
+  click(buttons[2]);
   assert.equal(value.textContent, '110%');
   assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1.1 });
+  click(buttons[1]);
+  assert.equal(value.textContent, '100%');
+  assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1 });
 
   const keydown = document.listeners.keydown[0];
   const event = (key, code) => ({
@@ -159,11 +164,11 @@ test('the client scale script installs a menu, shortcuts and native zoom message
   const up = event('+', 'Equal');
   keydown(up);
   assert.ok(up.prevented, 'Ctrl++ is handled by the client');
-  assert.equal(value.textContent, '125%');
-  assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1.25 });
+  assert.equal(value.textContent, '110%');
+  assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1.1 });
 
   keydown(event('-', 'Minus'));
-  assert.equal(value.textContent, '110%');
+  assert.equal(value.textContent, '100%');
   keydown(event('0', 'Digit0'));
   assert.equal(value.textContent, '100%');
   assert.deepEqual(sent.at(-1), { type: 'zoom', level: 1 });

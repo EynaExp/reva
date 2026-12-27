@@ -30,21 +30,18 @@ const DEFAULT_SERVER: &str = "http://127.0.0.1:3000";
 // never be visible inside the client window. showLogin() adds `is-entering` to
 // the login panel whenever the web app falls back to the signed-out state.
 const CLIENT_STYLE_SHEET: &str = r#"#loginView { display: none !important; }
-#userMenu .reva-scale-group { border-top: 1px solid #27272a; margin: 4px 0 0; padding: 4px 0 2px; }
-#userMenu .reva-scale-row { display: flex; align-items: center; gap: 6px; padding: 4px 12px 6px; }
-#userMenu .reva-scale-label { flex: 1; color: #71717a; font-size: 10px; font-weight: 600; letter-spacing: .04em; }
-#userMenu .reva-scale-btn { width: 22px; height: 22px; border: 1px solid #3f3f46; border-radius: 4px; background: transparent; color: #d4d4d8; font-size: 14px; line-height: 1; cursor: pointer; }
+#userMenu .reva-scale-group { border-top: 1px solid #27272a; padding: 7px 12px 8px; }
+#userMenu .reva-scale-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+#userMenu .reva-scale-label { color: #71717a; font-size: 10px; font-weight: 600; letter-spacing: .04em; }
+#userMenu .reva-scale-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+#userMenu .reva-scale-btn { height: 24px; padding: 0; border: 1px solid #3f3f46; border-radius: 5px; background: transparent; color: #d4d4d8; font: 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; }
 #userMenu .reva-scale-btn:hover { border-color: #71717a; color: #fafafa; }
-#userMenu .reva-scale-value { min-width: 42px; text-align: center; color: #d4d4d8; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
-#userMenu .reva-scale-reset { border: 0; background: transparent; color: #71717a; font-size: 10px; cursor: pointer; }
-#userMenu .reva-scale-reset:hover { color: #d4d4d8; }
+#userMenu .reva-scale-value { color: #d4d4d8; font-size: 11px; }
 html.light #userMenu .reva-scale-group { border-color: #e4e4e7; }
 html.light #userMenu .reva-scale-label { color: #71717a; }
-html.light #userMenu .reva-scale-btn { border-color: #d4d4d8; color: #3f3f46; }
+html.light #userMenu .reva-scale-btn { border-color: #d4d4d8; color: #52525b; }
 html.light #userMenu .reva-scale-btn:hover { border-color: #71717a; color: #18181b; }
-html.light #userMenu .reva-scale-value { color: #3f3f46; }
-html.light #userMenu .reva-scale-reset { color: #52525b; }
-html.light #userMenu .reva-scale-reset:hover { color: #18181b; }
+html.light #userMenu .reva-scale-value { color: #18181b; }
 "#;
 
 const LOGIN_WATCH_SCRIPT: &str = r#"(function(){
@@ -129,9 +126,12 @@ const CLIENT_SCALE_SCRIPT: &str = r#"(function(){
     if (!menu || menu.querySelector('.reva-scale-group')) return;
     var group = document.createElement('div');
     group.className = 'reva-scale-group';
-    var heading = document.createElement('div');
+    var head = document.createElement('div');
+    head.className = 'reva-scale-head';
+    var heading = document.createElement('span');
     heading.className = 'reva-scale-label';
     heading.textContent = 'Scale';
+    head.appendChild(heading);
     var row = document.createElement('div');
     row.className = 'reva-scale-row';
     var smaller = document.createElement('button');
@@ -140,8 +140,11 @@ const CLIENT_SCALE_SCRIPT: &str = r#"(function(){
     smaller.title = 'Smaller (Ctrl+-)';
     smaller.setAttribute('aria-label', 'Make the interface smaller');
     smaller.textContent = '−';
-    var value = document.createElement('span');
-    value.className = 'reva-scale-value';
+    var value = document.createElement('button');
+    value.type = 'button';
+    value.className = 'reva-scale-btn reva-scale-value';
+    value.title = 'Reset scale (Ctrl+0)';
+    value.setAttribute('aria-label', 'Reset scale to 100 percent');
     value.textContent = labelText();
     var bigger = document.createElement('button');
     bigger.type = 'button';
@@ -149,19 +152,13 @@ const CLIENT_SCALE_SCRIPT: &str = r#"(function(){
     bigger.title = 'Bigger (Ctrl++)';
     bigger.setAttribute('aria-label', 'Make the interface bigger');
     bigger.textContent = '+';
-    var reset = document.createElement('button');
-    reset.type = 'button';
-    reset.className = 'reva-scale-reset';
-    reset.title = 'Reset scale (Ctrl+0)';
-    reset.textContent = 'Reset';
     smaller.addEventListener('click', function(){ step(-1); });
+    value.addEventListener('click', function(){ set(1); });
     bigger.addEventListener('click', function(){ step(1); });
-    reset.addEventListener('click', function(){ set(1); });
     row.appendChild(smaller);
     row.appendChild(value);
     row.appendChild(bigger);
-    row.appendChild(reset);
-    group.appendChild(heading);
+    group.appendChild(head);
     group.appendChild(row);
     var logout = document.getElementById('menuLogoutBtn');
     var separator = logout ? logout.previousElementSibling : null;
