@@ -181,7 +181,10 @@ admin panel). On Linux it is a small GTK 3 window using the system WebKit2GTK
 4.0/4.1 runtime; on Windows it uses Microsoft Edge WebView2. Its native first screen
 asks for the server address, username and password and signs in directly, then shows
 the workspace without displaying the browser login or captcha. The web mode still
-shows the normal login and captcha unchanged.
+shows the normal login and captcha unchanged. On Linux `reva client` (and a direct
+`reva-client`) detaches from the terminal so the shell prompt returns and GTK/GDK
+warnings stay out of the console; pass `--foreground` or `--debug` to keep it
+attached for development.
 
 Tick **Save login on this computer** to store the login in
 `$XDG_CONFIG_HOME/reva-client/config.json` (normally `~/.config/reva-client/config.json`)

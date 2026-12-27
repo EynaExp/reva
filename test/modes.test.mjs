@@ -708,6 +708,27 @@ test('client launcher finds the native binary or explains how to build it', asyn
     assert.equal(captured.command, binary);
     assert.deepEqual(captured.args, ['--debug', '--server', 'http://127.0.0.1:3000']);
     assert.equal(captured.options.stdio, 'inherit');
+    assert.equal(Boolean(captured.options.detached), false);
+
+    let detached = null;
+    let unreffed = false;
+    const launched = await cli.launchClient({
+      options: { clientArgs: [], serverUrl: 'http://127.0.0.1:3000' },
+      env: { PATH: '', REVA_CLIENT_BIN: binary },
+      root: tempDir,
+      stderr: { write() {} },
+      spawnImpl: (command, args, options) => {
+        detached = { command, args, options };
+        const child = new EventEmitter();
+        child.unref = () => { unreffed = true; };
+        return child;
+      },
+    });
+    assert.equal(launched.code, 0);
+    assert.equal(launched.detached, true);
+    assert.equal(detached.options.stdio, 'ignore');
+    assert.equal(detached.options.detached, true);
+    assert.equal(unreffed, true);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
