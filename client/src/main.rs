@@ -30,9 +30,9 @@ const DEFAULT_SERVER: &str = "http://127.0.0.1:3000";
 // never be visible inside the client window. showLogin() adds `is-entering` to
 // the login panel whenever the web app falls back to the signed-out state.
 const CLIENT_STYLE_SHEET: &str = r#"#loginView { display: none !important; }
-#userMenu .reva-scale-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 12px; font-size: 12px; color: #d4d4d8; background: transparent; border: 0; text-align: left; cursor: pointer; }
-#userMenu .reva-scale-item:hover { background: #27272a; color: #fafafa; }
-#userMenu .reva-scale-item-value { color: #a1a1aa; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+#userMenu .reva-scale-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#userMenu .reva-scale-item-value { opacity: .72; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+html.light #userMenu .reva-scale-item-value { opacity: .72; }
 .reva-scale-panel { position: fixed; z-index: 2147483000; box-sizing: border-box; width: 224px; padding: 12px; border: 1px solid #27272a; border-radius: 10px; background: #18181b; color: #e4e4e7; box-shadow: 0 14px 36px rgba(0,0,0,.5); font-size: 12px; }
 .reva-scale-panel[hidden] { display: none; }
 .reva-scale-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
@@ -47,9 +47,6 @@ const CLIENT_STYLE_SHEET: &str = r#"#loginView { display: none !important; }
 .reva-scale-number:focus { outline: none; border-color: #52525b; }
 .reva-scale-reset { flex: none; border: 0; background: transparent; color: #71717a; font-size: 10px; cursor: pointer; }
 .reva-scale-reset:hover { color: #e4e4e7; }
-html.light #userMenu .reva-scale-item { color: #18181b; }
-html.light #userMenu .reva-scale-item:hover { background: #e4e4e7; color: #09090b; }
-html.light #userMenu .reva-scale-item-value { color: #52525b; }
 html.light .reva-scale-panel { background: #ffffff; border-color: #e4e4e7; color: #18181b; box-shadow: 0 14px 36px rgba(24,24,27,.18); }
 html.light .reva-scale-panel-title { color: #71717a; }
 html.light .reva-scale-panel-value { color: #18181b; }
@@ -214,7 +211,7 @@ const CLIENT_SCALE_SCRIPT: &str = r#"(function(){
     item = document.createElement('button');
     item.type = 'button';
     item.id = 'revaScaleItem';
-    item.className = 'reva-scale-item';
+    item.className = 'menu-item reva-scale-item';
     item.setAttribute('aria-haspopup', 'dialog');
     item.setAttribute('aria-expanded', 'false');
     var label = document.createElement('span');
