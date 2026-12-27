@@ -45,6 +45,22 @@ test('private reasoning and partial tool arguments never enter progress events',
   assert.match(events[1].text, /tool check/);
 });
 
+test('every streamed chunk reports provider activity so idle timeouts can reset', async () => {
+  const first = frame({ type: 'response.reasoning.delta', delta: 'hidden' });
+  const second = frame({ type: 'response.output_text.delta', delta: 'visible' });
+  const stream = new ReadableStream({ start(controller) {
+    controller.enqueue(new TextEncoder().encode(first));
+    controller.enqueue(new TextEncoder().encode(second));
+    controller.close();
+  } });
+  let activity = 0;
+  assert.equal(
+    await readProviderText(new Response(stream, { headers: { 'content-type': 'text/event-stream' } }), () => {}, () => { activity += 1; }),
+    first + second
+  );
+  assert.ok(activity >= 2, `expected at least two activity ticks, got ${activity}`);
+});
+
 test('non-streaming replies preserve JSON and emit no invented summaries', async () => {
   const text = JSON.stringify({ choices: [{ message: { content: 'Answer' } }] });
   const events = [];

@@ -3,8 +3,28 @@ import { randomUUID } from 'node:crypto';
 // Observe a provider's SSE stream while retaining the complete response for the
 // existing parser. Only explicit public summaries and activity labels are sent
 // to the UI; private reasoning deltas and partial tool arguments stay internal.
-export async function readProviderText(response, onProgress) {
-  if (!onProgress || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) return response.text();
+export async function readProviderText(response, onProgress, onActivity) {
+  const onChunk = typeof onActivity === 'function' ? onActivity : () => {};
+  if (!onProgress || !response.body) return response.text();
+  if (!response.headers.get('content-type')?.includes('text/event-stream')) {
+    // Read non-SSE bodies chunk by chunk too: a slow but active JSON response
+    // should not trip the idle timeout while it is still arriving.
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let text = '';
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        onChunk();
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
+      return text;
+    } finally {
+      reader.releaseLock();
+    }
+  }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   const summaries = new Map();
@@ -50,6 +70,7 @@ export async function readProviderText(response, onProgress) {
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
+      onChunk();
       consume(decoder.decode(value, { stream: true }));
     }
     consume(decoder.decode());

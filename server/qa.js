@@ -11,11 +11,66 @@ import { goalLimits, completionReviewPrompt, parseCompletionReview, reviewEviden
 import { readProviderText } from './providerProgress.js';
 import { goalsPrompt, goalReviewInstructions, checkGoalReview, finishGoals } from './taskGoals.js';
 
-const LLM_TIMEOUT_MS = Number(process.env.REVA_LLM_TIMEOUT_MS) || 180_000;
+// Abort only after this long with no provider activity. Reasoning and
+// streaming keep-alive chunks reset this timer, so thinking time does not count
+// as a stalled request. REVA_LLM_TIMEOUT_MS remains supported as the old name.
+const LLM_IDLE_TIMEOUT_MS = Number(process.env.REVA_LLM_IDLE_TIMEOUT_MS ?? process.env.REVA_LLM_TIMEOUT_MS) || 5 * 60_000;
+// Absolute cap for a single provider request, even while it keeps streaming.
+const LLM_MAX_TIMEOUT_MS = Number(process.env.REVA_LLM_MAX_TIMEOUT_MS ?? 30 * 60_000) || 30 * 60_000;
 // Settings probes (Test connection / model list) should fail visibly instead
 // of hanging the dialog forever when an endpoint accepts the socket but never
 // answers.
-const PROBE_TIMEOUT_MS = Math.min(LLM_TIMEOUT_MS, 45_000);
+const PROBE_TIMEOUT_MS = Math.min(LLM_IDLE_TIMEOUT_MS, 45_000);
+
+/**
+ * Combined caller + idle + absolute timeout. `touch()` is called whenever the
+ * provider sends bytes, so a model that is actively thinking keeps the request
+ * alive past the idle window up to the absolute cap.
+ */
+export function createRequestTimeout(signal, { idleMs = LLM_IDLE_TIMEOUT_MS, maxMs = LLM_MAX_TIMEOUT_MS } = {}) {
+  const controller = new AbortController();
+  let reason = '';
+  let idleTimer = null;
+  const armIdle = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      reason = reason || 'idle';
+      controller.abort();
+    }, idleMs);
+    idleTimer.unref?.();
+  };
+  const maxTimer = setTimeout(() => {
+    reason = reason || 'max';
+    controller.abort();
+  }, maxMs);
+  maxTimer.unref?.();
+  const onAbort = () => {
+    reason = reason || 'caller';
+    controller.abort();
+  };
+  if (signal?.aborted) onAbort();
+  else signal?.addEventListener('abort', onAbort, { once: true });
+  armIdle();
+  return {
+    signal: controller.signal,
+    touch() { if (!reason) armIdle(); },
+    reason: () => reason,
+    cleanup() {
+      clearTimeout(idleTimer);
+      clearTimeout(maxTimer);
+      signal?.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
+function requestTimeoutError(reason) {
+  if (reason === 'idle') {
+    const seconds = Math.round(LLM_IDLE_TIMEOUT_MS / 1000);
+    return new Error(`The model stopped sending updates for ${seconds}s. It may still be working; retry or pick another model.`);
+  }
+  const minutes = Math.max(1, Math.round(LLM_MAX_TIMEOUT_MS / 60_000));
+  return new Error(`The AI model exceeded the ${minutes}-minute request limit. Try again or pick another model.`);
+}
 
 function chatHistoryMessageLimit() {
   const configured = Number(process.env.REVA_CHAT_HISTORY_MESSAGES);
@@ -283,11 +338,11 @@ function providerRequest(config, body, options = {}) {
   };
 }
 
-async function parseProviderReply(resp, config, onProgress) {
+async function parseProviderReply(resp, config, onProgress, onActivity) {
   const native = nativeLlm[config.type];
   if (native) return native.parse(await resp.json(), config);
-  if (!config.responses) return parseChatResponse(resp, onProgress);
-  const text = await readProviderText(resp, onProgress);
+  if (!config.responses) return parseChatResponse(resp, onProgress, onActivity);
+  const text = await readProviderText(resp, onProgress, onActivity);
   if (!(resp.headers.get('content-type') || '').includes('text/event-stream') && !/^(?:event|data):/m.test(text)) {
     return parseResponses(JSON.parse(text));
   }
@@ -764,9 +819,9 @@ function parseSseChat(text) {
   return { choices: [{ message, finish_reason: finishReason }], usage };
 }
 
-async function parseChatResponse(resp, onProgress) {
+async function parseChatResponse(resp, onProgress, onActivity) {
   const contentType = resp.headers.get('content-type') || '';
-  const text = await readProviderText(resp, onProgress);
+  const text = await readProviderText(resp, onProgress, onActivity);
   if (contentType.includes('text/event-stream') || text.trimStart().startsWith('data:')) {
     const result = parseSseChat(text);
     if (!result.choices[0].finish_reason) throw new Error('The AI provider stream ended before a completed response. Retry the request.');
@@ -804,19 +859,23 @@ function assertNoProviderBlock(data) {
 }
 
 async function chatCompletionOnce(config, body, signal, onProgress) {
-  const timeout = AbortSignal.timeout(LLM_TIMEOUT_MS);
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const timeout = createRequestTimeout(signal);
+  const touch = () => timeout.touch();
+  const observedProgress = onProgress
+    ? (event) => { touch(); onProgress(event); }
+    : onProgress;
 
-  let resp;
   try {
     let request = providerRequest(config, body, { stream: Boolean(onProgress) });
-    resp = await apiFetch(request.url, { ...request.init, signal: combined }, config);
+    let resp = await apiFetch(request.url, { ...request.init, signal: timeout.signal }, config);
+    touch();
     if (!resp.ok && !config.responses && !nativeLlm[config.type] && onProgress && [400, 422].includes(resp.status)) {
       const detail = await readError(resp, config);
       if (/stream/i.test(detail) && /unsupported|not supported|not allowed|must be false|disabled/i.test(detail)) {
         onProgress({ type: 'status', text: 'This provider does not support streaming; waiting for its response' });
         request = providerRequest(config, body);
-        resp = await apiFetch(request.url, { ...request.init, signal: combined }, config);
+        resp = await apiFetch(request.url, { ...request.init, signal: timeout.signal }, config);
+        touch();
       } else {
         const err = new Error(describeHttpError(resp.status, detail, config));
         err.status = resp.status;
@@ -827,28 +886,29 @@ async function chatCompletionOnce(config, body, signal, onProgress) {
       const detail = await readError(resp, config);
       if (/upstream request failed|function_call_output requires call_id|previous_response_id/i.test(detail)) {
         request = providerRequest(config, body, { sanitizeHistory: true });
-        resp = await apiFetch(request.url, { ...request.init, signal: combined }, config);
+        resp = await apiFetch(request.url, { ...request.init, signal: timeout.signal }, config);
+        touch();
       } else {
         const err = new Error(describeHttpError(resp.status, detail, config));
         err.status = resp.status;
         throw err;
       }
     }
-  } catch (err) {
-    if (timeout.aborted && !signal?.aborted) {
-      const seconds = Math.round(LLM_TIMEOUT_MS / 1000);
-      throw new Error(`The AI model did not respond within ${seconds}s. Try again or pick another model.`);
+
+    if (!resp.ok) {
+      const err = new Error(describeHttpError(resp.status, await readError(resp, config), config));
+      err.status = resp.status;
+      throw err;
     }
-    throw err;
-  }
 
-  if (!resp.ok) {
-    const err = new Error(describeHttpError(resp.status, await readError(resp, config), config));
-    err.status = resp.status;
+    return await parseProviderReply(resp, config, observedProgress, touch);
+  } catch (err) {
+    const reason = timeout.reason();
+    if (reason && reason !== 'caller' && !signal?.aborted) throw requestTimeoutError(reason);
     throw err;
+  } finally {
+    timeout.cleanup();
   }
-
-  return parseProviderReply(resp, config, onProgress);
 }
 
 /** Retry once on rate limits, gateway hiccups, and transient network errors. */
@@ -1340,7 +1400,8 @@ export async function answerQuestion(session, question, llmConfig = {}, onEvent 
         break;
       } catch (err) {
         if (signal?.aborted || err?.name === 'AbortError') throw err;
-        const retryable = err.code === 'EMPTY_MODEL_RESPONSE' || err.status === 429 || err.status >= 500 || /did not respond within|fetch failed/.test(err.message);
+        const retryable = err.code === 'EMPTY_MODEL_RESPONSE' || err.status === 429 || err.status >= 500
+          || /did not respond within|stopped sending updates|request limit|fetch failed/.test(err.message);
         if (!retryable) throw err;
         (runState.diagnostics ||= []).push({ kind: 'provider_error', model: chain[attempt].model || config.model, message: err.message, at: new Date().toISOString() });
         if (attempt === chain.length - 1) result = {
