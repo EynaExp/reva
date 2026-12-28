@@ -123,6 +123,35 @@ docker compose exec -T reva cat /app/data/bootstrap-admin-password
 
 Add an AI provider under **Admin panel → AI models** to enable the conversational analyst. Without one, REVA still runs local REA analysis and deterministic tool routing. Regular users can also save their own private endpoint under **My model provider** when the account policy allows own keys; admins can disable that per account.
 
+## Install packages
+
+Prebuilt 1.2.0 packages are attached to the [v1.2 release](https://github.com/EynaExp/reva/releases/tag/v1.2).
+
+**Linux (.deb)** — installs to `/opt/reva`, links `/usr/bin/reva` and adds the desktop client entry:
+
+```bash
+sudo apt install ./dist/reva_1.2.0_amd64.deb
+reva web
+```
+
+If you used `dpkg -i`, run `sudo apt-get -f install` to resolve the declared Node.js 22.13+, GTK 3 and WebKit2GTK dependencies. Docker must be installed and running for sandbox analysis.
+
+**Linux (tarball)** — installs under `~/.local` by default, or `PREFIX=/usr/local` with `sudo`:
+
+```bash
+tar -xzf dist/reva-1.2.0-linux-x86_64.tar.gz
+bash reva-1.2.0-linux-x86_64/install.sh
+```
+
+**Windows (client zip)** — standalone desktop client; connect it to a REVA team server:
+
+```powershell
+Expand-Archive dist/reva-1.2.0-windows-x64.zip
+.\reva-1.2.0-windows-x64\reva-client.exe
+```
+
+Keep `WebView2Loader.dll` beside `reva-client.exe` and install the Microsoft Edge WebView2 Runtime if it is missing.
+
 ## Run modes
 
 REVA is one installable app with three modes:
@@ -142,6 +171,7 @@ The native client opens a lightweight desktop window that displays the exact REV
 ## Documentation
 
 - [Full guide](docs/GUIDE.md)
+- [Changelog — what's new in 1.2](CHANGELOG.md)
 - [Remote API](docs/API.md)
 - [Security review](docs/SECURITY-REVIEW.md)
 - [Production UI audit](docs/PRODUCTION-UI-AUDIT.md)

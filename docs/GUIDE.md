@@ -11,6 +11,18 @@ that sandbox's volume, and lets you ask an AI model questions about the package.
 all REA MCP tools (decompile, disassemble, xrefs, strings, crypto, audit, emulate, …) on the real
 files.
 
+## What's new in 1.2
+
+See the full [CHANGELOG](../CHANGELOG.md) for every addition and fix. Highlights:
+
+- Windows WebView2 desktop client plus `npm run package:windows`
+- Background team-server commands: `reva server start`, `status` and `stop`
+- Native client detached launch and `Ctrl` `+` / `-` / `0` zoom
+- Personal providers enabled by default; **Detect models** repairs stale defaults
+- Idle-based model timeout that resets while the model streams reasoning
+- Live thinking text in the activity card; failed turns stay with logs and retry
+- Searchable, height-bounded model picker
+
 ## Architecture
 
 ```

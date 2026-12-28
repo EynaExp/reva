@@ -1,0 +1,36 @@
+# Changelog
+
+## 1.2.0 — 2026-12-28
+
+### Added
+
+- **Windows desktop client**: a WebView2-based native shell that connects to the same REVA team server as the browser and Linux client. Includes direct sign-in without the browser captcha, config save / import / export, native file dialogs, `%USERPROFILE%\Downloads` handling, embedded icon, and `npm run package:windows` producing `dist/reva-<version>-windows-x64.zip` with `reva-client.exe` and `WebView2Loader.dll`.
+- **Background team server controls**: `reva server start [options]`, `reva server status [id]` and `reva server stop [id]`. A started server gets a short service ID (or `--id`), runs detached, and writes state/log files under `$XDG_STATE_HOME/reva/services` / `%LOCALAPPDATA%\reva\services` (`REVA_SERVER_STATE_DIR` overrides it). The ready summary prints the Service ID, team server URL, data directory, account state and log path.
+- **Personal model providers for regular users**: enabled by default with a one-time migration; admins can opt an account out with `allowOwnKey: false`. A configured personal endpoint bypasses forced/inherit model policies only when it has an actual `baseUrl` and `model`.
+- **Live reasoning in the activity card**: streaming reasoning text and summaries appear in the AI thinking row while the model works, with a live preview in the header, plus saved steps after completion.
+- **Searchable model picker**: the header model list is height-bounded and has a search box when a provider exposes many models.
+- **Native client zoom**: `Ctrl` `+`, `Ctrl` `-` and `Ctrl` `0` (or `Cmd` on macOS) use the webview's native page zoom between 50% and 200%, with no extra client UI. Linux also detaches from the terminal and suppresses GTK/GDK warnings.
+- **Changelog and updated documentation** covering all 1.2 features, build requirements and packages.
+
+### Changed
+
+- Version bumped to **1.2.0** across the Node app, Rust client, UI version display and packages.
+- Model request timeouts are now idle-based: `REVA_LLM_IDLE_TIMEOUT_MS` (default 300000, `REVA_LLM_TIMEOUT_MS` accepted as the old name) resets on every streamed provider chunk, so thinking time does not count as a timeout. `REVA_LLM_MAX_TIMEOUT_MS` (default 30 minutes) caps a single request even while it keeps streaming.
+- **Detect models** repairs a default model that the provider has renamed or retired; stale saved admin model selections fall back to the active server's current default.
+- Linux packages bundle the sandbox runtime files and `bin/rea` analyzer so installed servers can build and start their own sandboxes.
+- Admin panel readability improved in light mode.
+
+### Fixed
+
+- Failed chat turns no longer disappear: the question and a failed activity card stay in the conversation with the provider error, captured steps and a retry action.
+- Expired sessions no longer paint a dead disabled personal-provider dialog over the sign-in screen.
+- Browser layout assertions are stabilized against sub-pixel scrollbar differences and panel-open timing.
+- Native client launches return the shell prompt immediately instead of holding the terminal or printing GTK cursor-theme warnings.
+
+### Packages
+
+- `reva-1.2.0-linux-x86_64.tar.gz` — full Linux app with `install.sh`
+- `reva_1.2.0_amd64.deb` — Debian package (`/opt/reva`, desktop entry and icon)
+- `reva-1.2.0-windows-x64.zip` — standalone Windows client + `WebView2Loader.dll`
+
+Requires Docker for sandboxed analysis, Node.js 22.13+ for Linux packages, and the Microsoft Edge WebView2 Runtime for the Windows client.
