@@ -24,8 +24,8 @@ use wry::{NewWindowResponse, WebView, WebViewBuilder};
 
 use crate::{
     cookie_domain, download_path_in, downloads_dir, is_same_origin, login_request,
-    normalize_server_url, read_login_config, save_login_config, Startup, CLIENT_SCALE_SCRIPT,
-    LOGIN_WATCH_SCRIPT, CLIENT_STYLE_SHEET, DEFAULT_SERVER, LoginConfig,
+    normalize_server_url, read_login_config, save_login_config, Startup, LOGIN_WATCH_SCRIPT,
+    CLIENT_STYLE_SHEET, DEFAULT_SERVER, LoginConfig,
 };
 
 const LOGIN_WIDTH: f64 = 680.0;
@@ -397,7 +397,6 @@ pub fn run(
     let nav_base = Rc::new(RefCell::new(String::new()));
 
     let ipc_proxy = proxy.clone();
-    let ipc_base = Rc::clone(&nav_base);
     let title_proxy = proxy.clone();
     let new_window_proxy = proxy.clone();
     let new_window_base = Rc::clone(&nav_base);
@@ -409,11 +408,9 @@ pub fn run(
         .with_initialization_script(initialization_script())
         .with_ipc_handler(move |request| {
             let source = request.uri().to_string();
-            let base = ipc_base.borrow().clone();
             if source.is_empty()
                 || source.starts_with("about:")
                 || source.starts_with("data:")
-                || (!base.is_empty() && is_same_origin(&base, &source))
             {
                 let _ = ipc_proxy.send_event(UserEvent::Ipc(request.into_body()));
             }
@@ -461,6 +458,7 @@ pub fn run(
             true
         })
         .with_clipboard(true)
+        .with_hotkeys_zoom(true)
         .with_devtools(debug)
         .with_focused(true)
         .build(&window)
@@ -491,10 +489,6 @@ pub fn run(
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(UserEvent::Ipc(body)) => {
-                if let Some(level) = zoom_level_from_ipc(&body) {
-                    let _ = webview.zoom(level);
-                    return;
-                }
                 if state.phase != Phase::Login {
                     return;
                 }
@@ -626,12 +620,10 @@ fn initialization_script() -> String {
   }
 })();
 __WATCH__
-__SCALE__
 "#;
     template
         .replace("__CSS__", &js_string(CLIENT_STYLE_SHEET))
         .replace("__WATCH__", LOGIN_WATCH_SCRIPT)
-        .replace("__SCALE__", CLIENT_SCALE_SCRIPT)
 }
 
 fn login_html(prefill: &LoginPrefill) -> String {
@@ -696,15 +688,6 @@ fn string_field(value: &Value, key: &str) -> String {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string()
-}
-
-fn zoom_level_from_ipc(body: &str) -> Option<f64> {
-    let value = serde_json::from_str::<Value>(body).ok()?;
-    if value.get("type").and_then(Value::as_str) != Some("zoom") {
-        return None;
-    }
-    let level = value.get("level").and_then(Value::as_f64)?;
-    Some(level.clamp(0.5, 2.0))
 }
 
 fn handle_ipc(
