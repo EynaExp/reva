@@ -2289,24 +2289,120 @@ function beginChatAction(sessionId, jobId = null) {
   return control;
 }
 
+function isTransientNetworkError(err) {
+  return !navigator.onLine || err?.name === 'AbortError' || err instanceof TypeError
+    || /failed to fetch|networkerror|load failed|timed out|timeout/i.test(err?.message || '');
+}
+
+async function refreshJobOutcome(sessionId, token, { error = null, outcome = null } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const data = await api(`/api/sessions/${sessionId}`);
+      if (state.viewToken !== token) return;
+      saveChatDraft();
+      state.session = data;
+      enterWorkbench(true);
+      await loadSessions();
+      const mapping = outcome?.mitreMapping;
+      if (error) showToast(error);
+      else if (mapping && mapping.added + mapping.mapped > 0) {
+        const total = mapping.added + mapping.mapped;
+        showToast(`Mapped ${total} finding${total === 1 ? '' : 's'} to MITRE ATT&CK.`);
+      }
+      return;
+    } catch (err) {
+      if (state.viewToken !== token) return;
+      if (state.chatControl?.stopRequested) return;
+      if (!isTransientNetworkError(err) || attempt >= 20) {
+        resetChatAction();
+        showToast(err.message);
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, Math.min(500 * 2 ** Math.min(attempt, 2), 2000)));
+    }
+  }
+}
+
+async function waitForJobCancellation(sessionId, jobId, token) {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const job = await api(`/api/sessions/${sessionId}/jobs/${jobId}`);
+    if (state.viewToken !== token) return false;
+    if (job.status !== 'running') return true;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return true;
+}
+
+async function retryStopJob(control) {
+  if (control.stopInFlight || !control.stopRequested) return;
+  control.stopInFlight = true;
+  clearTimeout(control.stopTimer);
+  const token = state.viewToken;
+  const attempt = ++control.stopAttempt;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 5000);
+  try {
+    await api(`/api/sessions/${control.sessionId}/jobs/${control.jobId}/stop`, {
+      method: 'POST', signal: abort.signal,
+    });
+    if (state.viewToken !== token || state.chatControl !== control || !control.stopRequested) return;
+    // The stop response is sent as soon as the controller aborts; wait until
+    // the job has recorded its cancelled state before refreshing the session.
+    if (!await waitForJobCancellation(control.sessionId, control.jobId, token)) return;
+    clearTimeout(control.stopTimer);
+    control.stopRequested = false;
+    control.stopping = false;
+    control.finishing = true;
+    renderChatAction();
+    await refreshJobOutcome(control.sessionId, token);
+  } catch (err) {
+    if (state.viewToken !== token || state.chatControl !== control || !control.stopRequested) return;
+    if (isTransientNetworkError(err)) {
+      if (!control.stopNotified) {
+        control.stopNotified = true;
+        showToast('Connection lost — retrying stop until the server confirms.');
+      }
+      control.stopTimer = setTimeout(
+        () => retryStopJob(control),
+        Math.min(250 * 2 ** Math.min(attempt, 3), 2000)
+      );
+    } else if (err.message === 'This question is no longer running') {
+      clearTimeout(control.stopTimer);
+      control.stopRequested = false;
+      control.stopping = false;
+      control.finishing = true;
+      renderChatAction();
+      await refreshJobOutcome(control.sessionId, token);
+    } else {
+      clearTimeout(control.stopTimer);
+      control.stopRequested = false;
+      control.stopping = false;
+      renderChatAction();
+      showToast(err.message);
+    }
+  } finally {
+    control.stopInFlight = false;
+    clearTimeout(timer);
+  }
+}
+
 async function stopChatAnalysis() {
   const control = state.chatControl;
   if (!state.asking || !control || control.stopping || control.finishing) return;
   // If Stop is clicked before the start response arrives, cancel as soon as
   // that response supplies the job ID. Keep watching until cancellation ends.
   control.stopRequested = true;
+  control.stopNotified = false;
+  control.stopAttempt = 0;
   renderChatAction();
   if (!control.jobId) return;
   control.stopping = true;
-  try {
-    await api(`/api/sessions/${control.sessionId}/jobs/${control.jobId}/stop`, { method: 'POST' });
-  } catch (err) {
-    if (state.chatControl !== control) return;
-    control.stopRequested = false;
-    control.stopping = false;
-    renderChatAction();
-    showToast(err.message);
-  }
+  // Stop local streaming immediately; retryStopJob keeps trying the server
+  // until cancellation is confirmed, even across brief network outages.
+  state.jobWatcher?.abort();
+  state.jobWatcher = null;
+  renderChatAction();
+  void retryStopJob(control);
 }
 
 async function askQuestion(question, { decisionMode = false, fromComposer = false } = {}) {
@@ -2360,7 +2456,7 @@ async function askQuestion(question, { decisionMode = false, fromComposer = fals
     }
   } finally {
     pending.remove();
-    if (state.viewToken === token && state.chatControl === action) {
+    if (state.viewToken === token && state.chatControl === action && !action.stopRequested) {
       resetChatAction();
     }
   }
@@ -2393,25 +2489,20 @@ async function observeJob(sessionId, jobId, pending) {
   state.jobWatcher = null;
   control.finishing = true;
   renderChatAction();
-  try {
-    const data = await api(`/api/sessions/${sessionId}`);
-    if (state.viewToken !== token) return;
-    saveChatDraft();
-    state.session = data;
-    enterWorkbench(true);
-    await loadSessions();
-    const mapping = outcome?.mitreMapping;
-    if (error) showToast(error);
-    else if (mapping && mapping.added + mapping.mapped > 0) {
-      const total = mapping.added + mapping.mapped;
-      showToast(`Mapped ${total} finding${total === 1 ? '' : 's'} to MITRE ATT&CK.`);
-    }
-  } catch (err) {
-    if (state.viewToken !== token) return;
-    resetChatAction();
-    showToast(err.message);
-  }
+  await refreshJobOutcome(sessionId, token, { error, outcome });
 }
+
+window.addEventListener('online', () => {
+  const control = state.chatControl;
+  if (control?.stopRequested && control.jobId) {
+    clearTimeout(control.stopTimer);
+    void retryStopJob(control);
+    return;
+  }
+  if (state.user && state.session?.activeJobId && !state.jobWatcher && !control?.finishing) {
+    void observeJob(state.session.id, state.session.activeJobId, appendPending(''));
+  }
+});
 
 const NOTIF_ICONS = {
   error: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></svg>',
@@ -2699,7 +2790,7 @@ async function regenerateAnswer(messageIndex = state.chatHistory.length - 1) {
   } catch (err) {
     if (state.viewToken === token) showToast(err.message);
   } finally {
-    if (state.viewToken === token && state.chatControl === action) {
+    if (state.viewToken === token && state.chatControl === action && !action.stopRequested) {
       resetChatAction();
     }
   }
@@ -3838,7 +3929,7 @@ els.chatMessages.addEventListener('click', (e) => {
       showToast(err.message);
       renderChatFromHistory();
     } finally {
-      if (state.viewToken === token && state.chatControl === action) resetChatAction();
+      if (state.viewToken === token && state.chatControl === action && !action.stopRequested) resetChatAction();
     }
   };
 
