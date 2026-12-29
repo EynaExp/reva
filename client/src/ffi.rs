@@ -91,6 +91,7 @@ type WebKitWebViewRunJavascript =
 type WebKitWebViewSetZoomLevel = unsafe extern "C" fn(*mut c_void, c_double);
 type WebKitSettingsSetBool = unsafe extern "C" fn(*mut c_void, c_int);
 type WebKitDownloadSetDestination = unsafe extern "C" fn(*mut c_void, *const c_char);
+type WebKitDownloadSetAllowOverwrite = unsafe extern "C" fn(*mut c_void, c_int);
 type WebKitNavigationActionGetRequest = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
 type WebKitUriRequestGetUri = unsafe extern "C" fn(*mut c_void) -> *const c_char;
 type WebKitWebContextGetCookieManager = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
@@ -186,6 +187,7 @@ pub struct Api {
     pub webkit_settings_set_javascript_can_access_clipboard: WebKitSettingsSetBool,
     pub webkit_settings_set_enable_developer_extras: WebKitSettingsSetBool,
     pub webkit_download_set_destination: WebKitDownloadSetDestination,
+    pub webkit_download_set_allow_overwrite: Option<WebKitDownloadSetAllowOverwrite>,
     pub webkit_navigation_action_get_request: WebKitNavigationActionGetRequest,
     pub webkit_uri_request_get_uri: WebKitUriRequestGetUri,
     pub webkit_web_context_get_cookie_manager: WebKitWebContextGetCookieManager,
@@ -361,6 +363,12 @@ impl Api {
                 .ok()
                 .map(|value| *value)
         });
+        let webkit_download_set_allow_overwrite = unsafe {
+            webkit
+                .get::<WebKitDownloadSetAllowOverwrite>(b"webkit_download_set_allow_overwrite\0")
+                .ok()
+                .map(|value| *value)
+        };
 
         Ok(Api {
             _gtk: gtk,
@@ -422,6 +430,7 @@ impl Api {
             webkit_settings_set_javascript_can_access_clipboard,
             webkit_settings_set_enable_developer_extras,
             webkit_download_set_destination,
+            webkit_download_set_allow_overwrite,
             webkit_navigation_action_get_request,
             webkit_uri_request_get_uri,
             webkit_web_context_get_cookie_manager,

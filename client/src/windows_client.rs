@@ -23,8 +23,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use wry::{NewWindowResponse, WebView, WebViewBuilder};
 
 use crate::{
-    cookie_domain, download_path_in, downloads_dir, is_same_origin, login_request,
-    normalize_server_url, read_login_config, save_login_config, Startup, LOGIN_WATCH_SCRIPT,
+    cookie_domain, downloads_dir, is_same_origin, login_request, normalize_server_url,
+    read_login_config, sanitize_download_name, save_login_config, Startup, LOGIN_WATCH_SCRIPT,
     CLIENT_STYLE_SHEET, DEFAULT_SERVER, LoginConfig,
 };
 
@@ -395,6 +395,7 @@ pub fn run(
         .map_err(|error| format!("Could not open the REVA window: {error}"))?;
 
     let nav_base = Rc::new(RefCell::new(String::new()));
+    let download_hwnd = window.hwnd() as HWND;
 
     let ipc_proxy = proxy.clone();
     let title_proxy = proxy.clone();
@@ -448,13 +449,10 @@ pub fn run(
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "reva-download".to_string());
-            let Some(dir) = downloads_dir() else {
+            let Some(destination) = save_download_dialog(download_hwnd, &suggested) else {
                 return false;
             };
-            if fs::create_dir_all(&dir).is_err() {
-                return false;
-            }
-            *path = download_path_in(&dir, &suggested);
+            *path = destination;
             true
         })
         .with_clipboard(true)
@@ -1027,6 +1025,45 @@ fn save_config_dialog(hwnd: HWND, config_path: Option<&Path>) -> Option<PathBuf>
             | OFN_NOCHANGEDIR
             | OFN_HIDEREADONLY,
         lpstrDefExt: default_ext.as_ptr(),
+        ..Default::default()
+    };
+    let ok = unsafe { GetSaveFileNameW(&mut dialog) };
+    if ok == 0 {
+        return None;
+    }
+    let end = buffer.iter().position(|unit| *unit == 0).unwrap_or(0);
+    if end == 0 {
+        return None;
+    }
+    Some(PathBuf::from(String::from_utf16_lossy(&buffer[..end])))
+}
+
+fn save_download_dialog(hwnd: HWND, suggested: &str) -> Option<PathBuf> {
+    let title = wide_null("Save downloaded file");
+    let filter: Vec<u16> = "All files (*.*)\0*.*\0\0".encode_utf16().collect();
+    let initial_dir = downloads_dir()
+        .filter(|dir| dir.is_dir() || fs::create_dir_all(dir).is_ok())
+        .or_else(|| dialog_initial_dir(None))
+        .map(|dir| wide_null(&dir.to_string_lossy()));
+    let mut buffer = vec![0u16; 32768];
+    let default_name = sanitize_download_name(suggested);
+    let encoded: Vec<u16> = default_name.encode_utf16().collect();
+    let count = encoded.len().min(buffer.len() - 1);
+    buffer[..count].copy_from_slice(&encoded[..count]);
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: hwnd,
+        lpstrFilter: filter.as_ptr(),
+        nFilterIndex: 1,
+        lpstrFile: buffer.as_mut_ptr(),
+        nMaxFile: buffer.len() as u32,
+        lpstrInitialDir: initial_dir.as_ref().map_or(std::ptr::null(), |dir| dir.as_ptr()),
+        lpstrTitle: title.as_ptr(),
+        Flags: OFN_EXPLORER
+            | OFN_OVERWRITEPROMPT
+            | OFN_PATHMUSTEXIST
+            | OFN_NOCHANGEDIR
+            | OFN_HIDEREADONLY,
         ..Default::default()
     };
     let ok = unsafe { GetSaveFileNameW(&mut dialog) };

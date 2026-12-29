@@ -213,9 +213,10 @@ present. Use **Import config...** / **Export config...** in the client to move t
 JSON file from any folder, or pass `reva client --config <file>` /
 `--server http://host:3000`. Set `REVA_CLIENT_CONFIG` to override the config path.
 Login sessions otherwise live in WebKit's (Linux) or WebView2's (Windows) cookie
-store. Downloads from the web UI are saved to `~/Downloads` on Linux and
+store. Downloads from the web UI open a native **Save** dialog so you can choose the
+folder and filename. It starts in `~/Downloads` on Linux and
 `%USERPROFILE%\Downloads` on Windows (`REVA_CLIENT_DOWNLOADS_DIR` overrides the
-latter).
+latter). Cancelling the dialog cancels the download.
 
 To build a Linux installer that includes the Node app, server CLI and native
 `reva-client` binary (plus a desktop entry), run:

@@ -83,7 +83,8 @@ First run
 - Import config / Export config move the JSON login config between computers.
 - Pass --server <url>, --config <file>, or set REVA_CLIENT_CONFIG to override
   the config file. Pass --debug to enable the web inspector.
-- Downloads from the web UI are saved to %USERPROFILE%\Downloads.
+- Downloads from the web UI open a Save dialog so you can choose the folder
+  and filename; it starts in %USERPROFILE%\Downloads.
 
 REVA_CLIENT_CONFIG and REVA_CLIENT_DOWNLOADS_DIR are optional overrides.
 The browser web mode keeps its normal login and captcha unchanged.

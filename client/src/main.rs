@@ -512,6 +512,16 @@ fn file_dialog_folder(state: &AppState) -> Option<PathBuf> {
 }
 
 #[cfg(not(windows))]
+fn download_dialog_folder(state: &AppState) -> Option<PathBuf> {
+    if let Some(dir) = downloads_dir() {
+        if dir.is_dir() || fs::create_dir_all(&dir).is_ok() {
+            return Some(dir);
+        }
+    }
+    file_dialog_folder(state)
+}
+
+#[cfg(not(windows))]
 fn find_icon_path() -> Option<PathBuf> {
     if let Ok(custom) = env::var("REVA_CLIENT_ICON") {
         let trimmed = custom.trim();
@@ -606,6 +616,7 @@ fn sanitize_download_name(suggested: &str) -> String {
     }
 }
 
+#[allow(dead_code)]
 fn download_path_in(dir: &Path, suggested: &str) -> PathBuf {
     let name = sanitize_download_name(suggested);
     let candidate = dir.join(&name);
@@ -1042,11 +1053,12 @@ extern "C" fn on_entry_activate(_entry: *mut c_void, data: *mut c_void) {
 }
 
 #[cfg(not(windows))]
-unsafe fn choose_path(
+unsafe fn choose_path_in(
     state_ptr: *mut AppState,
     title: &str,
     action: c_int,
     default_name: Option<&str>,
+    initial_folder: Option<&Path>,
 ) -> Option<PathBuf> {
     let state = &*state_ptr;
     let title_c = cstr(title);
@@ -1065,7 +1077,12 @@ unsafe fn choose_path(
     if dialog.is_null() {
         return None;
     }
-    if let Some(folder) = file_dialog_folder(state) {
+    let fallback_folder = if initial_folder.is_none() {
+        file_dialog_folder(state)
+    } else {
+        None
+    };
+    if let Some(folder) = initial_folder.or(fallback_folder.as_deref()) {
         let folder_c = cstr(&folder.to_string_lossy());
         (state.api.gtk_file_chooser_set_current_folder)(dialog, folder_c.as_ptr());
     }
@@ -1087,6 +1104,16 @@ unsafe fn choose_path(
     }
     (state.api.gtk_widget_destroy)(dialog);
     chosen
+}
+
+#[cfg(not(windows))]
+unsafe fn choose_path(
+    state_ptr: *mut AppState,
+    title: &str,
+    action: c_int,
+    default_name: Option<&str>,
+) -> Option<PathBuf> {
+    choose_path_in(state_ptr, title, action, default_name, None)
 }
 
 #[cfg(not(windows))]
@@ -1354,7 +1381,8 @@ extern "C" fn on_decide_destination(
     data: *mut c_void,
 ) -> c_int {
     unsafe {
-        let state = &*(data as *mut AppState);
+        let state_ptr = data as *mut AppState;
+        let state = &*state_ptr;
         let suggested = if suggested_filename.is_null() {
             String::new()
         } else {
@@ -1362,13 +1390,22 @@ extern "C" fn on_decide_destination(
                 .to_string_lossy()
                 .into_owned()
         };
-        let Some(dir) = downloads_dir() else {
+        let default_name = sanitize_download_name(&suggested);
+        let initial_folder = download_dialog_folder(state);
+        let Some(destination) = choose_path_in(
+            state_ptr,
+            "Save downloaded file",
+            1,
+            Some(&default_name),
+            initial_folder.as_deref(),
+        ) else {
             return 0;
         };
-        if fs::create_dir_all(&dir).is_err() {
+        if let Some(set_allow_overwrite) = state.api.webkit_download_set_allow_overwrite {
+            set_allow_overwrite(download, 1);
+        } else if destination.exists() && fs::remove_file(&destination).is_err() {
             return 0;
         }
-        let destination = download_path_in(&dir, &suggested);
         let destination_c = cstr(&destination.to_string_lossy());
         (state.api.webkit_download_set_destination)(download, destination_c.as_ptr());
         1
