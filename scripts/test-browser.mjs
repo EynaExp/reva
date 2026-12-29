@@ -174,7 +174,7 @@ try {
   check(await evaluate(`(()=>{const p=document.querySelector('.login-panel').getBoundingClientRect(),logo=document.querySelector('.login-logo').getBoundingClientRect(),inputs=[...document.querySelectorAll('#loginForm input')];return p.right<innerWidth/2&&Math.abs(logo.left-p.left)<1&&inputs.every(input=>{const s=getComputedStyle(input);return Math.abs(input.getBoundingClientRect().left-p.left)<1&&s.borderTopWidth==='0px'&&s.borderLeftWidth==='0px'&&s.borderRightWidth==='0px'&&s.borderBottomWidth==='1px'&&s.backgroundColor==='rgba(0, 0, 0, 0)'})})()`), 'Login logo and underlined transparent inputs align on the left side of the page');
   await evaluate(`const input=document.getElementById('loginCaptcha');input.value='abcde';input.dispatchEvent(new Event('input'))`);
   check(await evaluate(`document.getElementById('loginCaptcha').value==='ABCDE'&&getComputedStyle(document.getElementById('loginCaptcha')).textTransform==='uppercase'`), 'Captcha input uppercases typed letters automatically');
-  check(await evaluate(`document.querySelector('.login-version')?.textContent.trim()==='v1.2'`), 'Login shows the REVA version');
+  check(await evaluate(`document.querySelector('.login-version')?.textContent.trim()==='v1.2.1'`), 'Login shows the REVA version');
   await evaluate(`document.getElementById('loginCaptcha').value=''`);
   const loginShot = await tab('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(output, 'reva-login.png'), Buffer.from(loginShot.data, 'base64'));
@@ -763,7 +763,7 @@ try {
 
   await evaluate(`document.getElementById('userMenuBtn').click()`);
   const movedVersion = await evaluate(`(()=>{const version=document.getElementById('sidebarVersion');const usage=document.getElementById('sessionUsage');return{menuVersion:!!document.querySelector('#userMenu .menu-version'),text:version?.textContent.trim(),afterUsage:!!version&&!!usage&&version.previousElementSibling===usage,border:version?getComputedStyle(version).borderTopWidth:''}})()`);
-  check(!movedVersion.menuVersion && movedVersion.text === 'v1.2' && movedVersion.afterUsage && movedVersion.border === '1px', `The version moved from the profile menu into a separated sidebar footer below the usage block (${JSON.stringify(movedVersion)})`);
+  check(!movedVersion.menuVersion && movedVersion.text === 'v1.2.1' && movedVersion.afterUsage && movedVersion.border === '1px', `The version moved from the profile menu into a separated sidebar footer below the usage block (${JSON.stringify(movedVersion)})`);
   const adminMenu = await evaluate(`({adminVisible:!document.getElementById('menuAdminBtn').classList.contains('hidden'),adminLabel:document.getElementById('menuAdminBtn').textContent.trim(),legacy:!!document.getElementById('settingsModal')})`);
   check(adminMenu.adminVisible && adminMenu.adminLabel === 'Admin panel' && !adminMenu.legacy, 'The profile menu exposes a single full admin panel entry');
   await evaluate(`document.getElementById('menuAdminBtn').click()`);

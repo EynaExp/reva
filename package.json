@@ -1,6 +1,6 @@
 {
   "name": "reva",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "REVA - per-file Docker sandbox + REA MCP reverse engineering with an AI analyst",
   "type": "module",
   "main": "server/index.js",

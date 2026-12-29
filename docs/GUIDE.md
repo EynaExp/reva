@@ -11,9 +11,12 @@ that sandbox's volume, and lets you ask an AI model questions about the package.
 all REA MCP tools (decompile, disassemble, xrefs, strings, crypto, audit, emulate, …) on the real
 files.
 
-## What's new in 1.2
+## What's new in 1.2.1
 
-See the full [CHANGELOG](../CHANGELOG.md) for every addition and fix. Highlights:
+- Stop analysis survives network disconnects: cancellation retries until the server confirms it.
+- Long analyses condense older tool evidence iteratively and retry with smaller context instead of stopping when the model's context window fills.
+
+See the full [CHANGELOG](../CHANGELOG.md) for every addition and fix. Highlights of 1.2:
 
 - Windows WebView2 desktop client plus `npm run package:windows`
 - Background team-server commands: `reva server start`, `status` and `stop`
