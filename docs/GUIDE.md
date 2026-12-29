@@ -466,10 +466,13 @@ can disable one account by unchecking **own key** in its policy. REVA stores per
 - sandboxes **without network** get a read-only root filesystem; network-enabled ones keep a
   writable root so `apt` works;
 - network-enabled sandboxes receive `HTTP_PROXY`/`HTTPS_PROXY` pointing at REVA's allowlist
-  proxy on port 3128. The proxy is not published as a host port by Compose. Every allowed, denied and failed request
-  is logged to `data/egress.log` and visible in Admin → Global model. Private/loopback targets
-  are refused. This is application-level control: direct connections from tools that ignore
-  proxy environment variables are not blocked at kernel level;
+  proxy on port 3128. Under Compose, port 3128 is published because sandboxes are sibling
+  containers that reach the proxy through `host.docker.internal`; set `EGRESS_BIND` (for example
+  to the Docker bridge gateway) and firewall the port if the host is untrusted. The proxy still
+  enforces the allowlist and refuses private/loopback targets. Every allowed, denied and failed
+  request is logged to `data/egress.log` and visible in Admin → Global model. This is
+  application-level control: direct connections from tools that ignore proxy environment
+  variables are not blocked at kernel level;
 - Admin → Global model can switch new sandboxes to **gVisor** (`runsc`) via `sandboxRuntime`.
   The Docker daemon must have `runsc` registered first:
 
@@ -905,9 +908,12 @@ the model on every question, so a user cannot override a locked model by sending
 2. It decides which REA tool to call, e.g. `decompile_function {"symbol":"main"}`.
 3. The server executes that tool inside `reva-mcp-<id>` via MCP and returns the result.
 4. The model works toward the requested deliverable: inspect, act, check, and revise. Tools remain
-   available for up to 32 analysis turns and 128 tool calls by default. Failed calls receive
+   available for up to 128 analysis turns and 128 tool calls by default. Failed calls receive
    corrective feedback; repeated identical results trigger a request to change approach. Continued
-   repetition stops the run with an explicit incomplete result and saved evidence.
+   repetition stops the run with an explicit incomplete result and saved evidence. During long
+   tool loops, periodic progress checkpoints ask for a draft and have the reviewer redirect
+   stalled approaches before the turn budget runs out; follow-up questions also carry saved
+   evidence from the previous answer so they continue instead of restarting inspections.
 5. A separate model call checks each proposed answer against the original request, recent conversation,
    analysis context, and tool evidence. It can accept the answer, identify a concrete blocker, or send
    specific missing work back into the loop (up to 6 review calls). Passwords/solutions need a concrete
@@ -934,7 +940,7 @@ the model on every question, so a user cannot override a locked model by sending
    verified goals appear in the saved analysis progress. Goal editing pauses during analysis.
 
 Server environment variables `REVA_AGENT_MAX_TURNS`, `REVA_AGENT_MAX_TOOL_CALLS`, and
-`REVA_AGENT_MAX_REVIEWS` configure these budgets (maximums: 96, 384, and 12). They apply across
+`REVA_AGENT_MAX_REVIEWS` configure these budgets (maximums: 384, 384, and 12). They apply across
 fallback models within one question, so switching providers does not reset the budget. Review calls
 are separate from analysis turns. Stop still cancels the active request; intermediate drafts do not
 replace saved answers.

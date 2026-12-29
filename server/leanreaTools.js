@@ -546,6 +546,14 @@ function quote(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
+/** Package install runs as root so pip/apt files survive sandbox stop/start. */
+export function sandboxInstallArgs(manager, packages, sandbox) {
+  const command = manager === 'apt'
+    ? `apt-get -o APT::Sandbox::User=root update -qq && DEBIAN_FRONTEND=noninteractive apt-get -o APT::Sandbox::User=root install -y -qq --no-install-recommends ${packages}`
+    : `(pip install --quiet --break-system-packages ${packages} 2>/dev/null || python3 -m pip install --quiet --break-system-packages ${packages})`;
+  return ['exec', '-u', 'root', '-w', WORK_ROOT, sandbox, 'sh', '-c', command];
+}
+
 /** Start a detached command; output and exit code are written under .runs/. */
 async function startRun(sandbox, command, timeoutSec) {
   const runId = `r_${crypto.randomBytes(4).toString('hex')}`;
@@ -922,14 +930,11 @@ export async function runLeanreaTool(session, toolName, args = {}) {
       if (!packages || !/^[A-Za-z0-9._+,\-= ]+$/.test(packages)) {
         return { ok: false, text: 'Invalid package list. Use plain package names separated by spaces.' };
       }
-      // pip may be missing from very old sandbox images; python3 -m pip always
-      // exists in current ones, and --break-system-packages handles PEP 668.
-      const command = manager === 'apt'
-        ? `apt-get -o APT::Sandbox::User=root update -qq && DEBIAN_FRONTEND=noninteractive apt-get -o APT::Sandbox::User=root install -y -qq --no-install-recommends ${packages}`
-        : `(pip install --user --quiet ${packages} 2>/dev/null || python3 -m pip install --user --quiet --break-system-packages ${packages})`;
-      const dockerArgs = manager === 'apt'
-        ? ['exec', '-u', 'root', '-w', WORK_ROOT, sandbox, 'sh', '-c', command]
-        : ['exec', '-w', WORK_ROOT, sandbox, 'sh', '-c', command];
+      // Install into the container filesystem as root for both apt and pip.
+      // `pip install --user` lands in the sandbox home tmpfs and is lost every
+      // time an idle sandbox is stopped and started again, so the model ends up
+      // reinstalling or abandoning the library on the next question.
+      const dockerArgs = sandboxInstallArgs(manager, packages, sandbox);
       try {
         const { stdout, stderr } = await execFileAsync('docker', dockerArgs, {
           maxBuffer: 4 * 1024 * 1024, timeout: 300_000,
@@ -937,7 +942,9 @@ export async function runLeanreaTool(session, toolName, args = {}) {
         return { ok: true, text: bounded(`installed (${manager}): ${packages}\n${stdout}\n${stderr}`) };
       } catch (err) {
         const detail = `${err.stdout || ''}${err.stderr || ''}`;
-        const hint = /Could not resolve|Temporary failure|Network is unreachable|Connection refused/.test(detail)
+        const hint = /ProxyError|Cannot connect to proxy/i.test(detail)
+          ? '\nThe sandbox reached the REVA egress proxy address but the proxy refused or failed the connection. The admin must make REVA\'s allowlist proxy reachable from sandbox containers (port 3128; Compose publishes it).'
+          : /Could not resolve|Temporary failure|Network is unreachable|Connection refused/.test(detail)
           ? '\nThe sandbox has no usable network. Start a new session after enabling "Sandbox network" (the setting only applies at container creation).'
           : '';
         return { ok: false, text: `${manager} install failed: ${err.message}\n${detail}${hint}`.slice(0, 4000) };

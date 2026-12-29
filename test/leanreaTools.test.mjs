@@ -19,7 +19,7 @@ fs.chmodSync(path.join(bin, 'docker'), 0o755);
 process.env.PATH = `${bin}:${process.env.PATH}`;
 process.env.LEANREA_FAKE_CALLS = callsFile;
 process.env.LEANREA_FAKE_OUTPUT = outputFile;
-const { runLeanreaTool, safeInputTarget, leanreaToolDefinitions } = await import('../server/leanreaTools.js');
+const { runLeanreaTool, safeInputTarget, leanreaToolDefinitions, sandboxInstallArgs } = await import('../server/leanreaTools.js');
 const session = {
   container: { sandbox: 'reva-sbx-tools', mcp: 'reva-mcp-tools' },
   analysis: { activeTarget: '/workspace/input/sample.bin' },
@@ -62,6 +62,16 @@ test('leanrea_grep defaults to a valid numeric context', async () => {
   assert.ok(!calls().some(args => String(args.at(-1)).includes('NaN')), 'no NaN context reaches grep');
 });
 
+test('sandbox_install installs pip and apt packages as root so they survive sandbox restarts', () => {
+  const pip = sandboxInstallArgs('pip', 'dnfile dncil', 'reva-sbx-tools');
+  assert.deepEqual(pip.slice(0, 6), ['exec', '-u', 'root', '-w', '/workspace/work', 'reva-sbx-tools']);
+  const pipCommand = pip.at(-1);
+  assert.match(pipCommand, /python3 -m pip install --quiet --break-system-packages dnfile dncil/);
+  assert.doesNotMatch(pipCommand, /--user/);
+  const apt = sandboxInstallArgs('apt', 'mono-utils', 'reva-sbx-tools');
+  assert.deepEqual(apt.slice(0, 6), ['exec', '-u', 'root', '-w', '/workspace/work', 'reva-sbx-tools']);
+  assert.match(apt.at(-1), /apt-get .*install -y -qq --no-install-recommends mono-utils/);
+});
 test('leanrea_disasm reports a failed dump instead of a fake success', async () => {
   reset('1 /workspace/input/sample.bin.leanrea-dis.txt\nobjdump: /workspace/input/sample.bin: Permission denied\n');
   const result = await runLeanreaTool(session, 'leanrea_disasm', {});

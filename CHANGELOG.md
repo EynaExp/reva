@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Long analyses stop looping and reach the deliverable**: the default analysis budget is now 128 turns (maximum 384), long tool loops get periodic progress checkpoints reviewed against the request with concrete redirection when an approach only produces minor variations, repeated identical results ignore volatile timing text, and follow-up questions carry saved evidence from the previous answer. `.NET` prompts point to `inspect_dotnet`/disassembly tools and existing libraries instead of hand-written metadata parsers.
+- **Sandbox package installs work and persist**: `sandbox_install` now installs pip and apt packages into the container filesystem as root, so packages survive idle sandbox stop/start instead of being lost with the home tmpfs. Compose publishes REVA's allowlist egress proxy on port 3128 so sibling sandbox containers can reach it; install failures explain proxy reachability separately from disabled networking.
+
 ## 1.2.1 — 2026-12-29
 
 ### Fixed

@@ -5,6 +5,10 @@ services:
     container_name: reva-app
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-3000}:3000"
+      # Sandboxes run as sibling containers and reach the allowlist proxy at
+      # host.docker.internal:3128. Publish it or package installs fail with
+      # connection refused. Set EGRESS_BIND to restrict the listening address.
+      - "${EGRESS_BIND:-0.0.0.0}:${EGRESS_PORT:-3128}:3128"
     volumes:
       # Docker-out-of-Docker: the app creates sibling sandbox containers.
       - /var/run/docker.sock:/var/run/docker.sock
@@ -24,7 +28,7 @@ services:
       REVA_FORCE_SECURE_COOKIES: ${REVA_FORCE_SECURE_COOKIES:-0}
       REVA_PERSONAL_LLM_ALLOWED_ORIGINS: ${REVA_PERSONAL_LLM_ALLOWED_ORIGINS:-}
       REVA_CHAT_HISTORY_MESSAGES: ${REVA_CHAT_HISTORY_MESSAGES:-50}
-      REVA_AGENT_MAX_TURNS: ${REVA_AGENT_MAX_TURNS:-32}
+      REVA_AGENT_MAX_TURNS: ${REVA_AGENT_MAX_TURNS:-128}
       REVA_AGENT_MAX_TOOL_CALLS: ${REVA_AGENT_MAX_TOOL_CALLS:-128}
       REVA_AGENT_MAX_REVIEWS: ${REVA_AGENT_MAX_REVIEWS:-6}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}

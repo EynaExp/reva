@@ -7,7 +7,7 @@ function limit(name, fallback, maximum) {
 
 export function goalLimits() {
   return {
-    turns: limit('REVA_AGENT_MAX_TURNS', 32, 96),
+    turns: limit('REVA_AGENT_MAX_TURNS', 128, 384),
     toolCalls: limit('REVA_AGENT_MAX_TOOL_CALLS', 128, 384),
     reviews: limit('REVA_AGENT_MAX_REVIEWS', 6, 12),
   };
@@ -60,6 +60,17 @@ function canonical(value) {
   return value;
 }
 
+// Tool output includes run timing (for example `exit=0 · 42 ms`), which changes
+// between identical commands. Strip volatile measurements before comparing
+// results so genuinely repeated calls still count as a stalled loop.
+export function normalizeProgressText(text) {
+  return String(text ?? '')
+    .replace(/\bexit=(\d+)(\s*·\s*)\d+(?:\.\d+)?\s*ms\b/gi, 'exit=$1$2<duration>')
+    .replace(/("durationMs"\s*:\s*)\d+/g, '$1<duration>')
+    .replace(/\b\d+(?:\.\d+)?\s*ms\b/gi, '<duration>')
+    .replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\b/g, '<timestamp>');
+}
+
 export function recordProgress(state, results) {
   const seen = state.seenResults ||= new Set();
   let fresh = false;
@@ -70,7 +81,7 @@ export function recordProgress(state, results) {
     if (result.tool === 'sandbox_exec_poll') { fresh = true; continue; }
     checked = true;
     const key = createHash('sha256').update(JSON.stringify(canonical({ tool: result.tool, args: result.args,
-      ok: result.ok, text: result.text }))).digest('hex');
+      ok: result.ok, text: normalizeProgressText(result.text) }))).digest('hex');
     if (!seen.has(key)) fresh = true;
     seen.add(key);
   }

@@ -324,6 +324,77 @@ test('stopping during completion review cannot commit a late answer', async t =>
   assert.equal(s.chatHistory.length, 0);
 });
 
+test('long tool loops get a progress checkpoint and continue from reviewer guidance', async t => {
+  const previousReviews = process.env.REVA_AGENT_MAX_REVIEWS;
+  process.env.REVA_AGENT_MAX_REVIEWS = '1';
+  t.after(() => { if (previousReviews === undefined) delete process.env.REVA_AGENT_MAX_REVIEWS; else process.env.REVA_AGENT_MAX_REVIEWS = previousReviews; });
+  let toolTurns = 0;
+  let checkpointDraft = false;
+  let reviewCalls = 0;
+  let continued = false;
+  const p = await provider(t, body => {
+    if (body.messages[0].content.startsWith('REVA_COMPLETION_REVIEW')) {
+      reviewCalls++;
+      const payload = JSON.parse(body.messages.at(-1).content);
+      if (payload.draft.includes('Draft after 24 turns')) {
+        assert.equal(payload.checkpoint, true);
+        assert.equal(payload.turnsUsed, 24);
+        assert.match(body.messages[0].content, /Checkpoint review/);
+        assert.match(body.messages[0].content, /genuinely different approach/);
+        return reviewReply('continue', 'Only a progress draft was produced.', 'Run fixture_tool with the final verification target.');
+      }
+      return reviewReply('complete', 'The final answer is verified.');
+    }
+    if (!body.tools) {
+      checkpointDraft = true;
+      return textReply('Draft after 24 turns: the patch is not finished.');
+    }
+    if (continued) return textReply('Final verified answer.');
+    if (toolTurns >= 24) {
+      const guidance = body.messages.find(message => message.role === 'system' && /Progress check after 24 turns/.test(message.content || ''));
+      assert.match(guidance?.content || '', /Run fixture_tool with the final verification target/);
+      continued = true;
+      return textReply('Final verified answer.');
+    }
+    toolTurns++;
+    return toolReply('fixture_tool', JSON.stringify({ n: toolTurns }), `call_${toolTurns}`);
+  }, { autoReview: false });
+  const s = session();
+  s.availableTools = [{ name: 'fixture_tool' }];
+  s.mcp.callTool = async (_name, { n }) => ({ text: `Probe ${n} completed` });
+  const result = await answerQuestion(s, 'Recover and verify the key.', p.config);
+  assert.equal(toolTurns, 24);
+  assert.equal(checkpointDraft, true);
+  assert.equal(reviewCalls, 2);
+  assert.equal(result.answer, 'Final verified answer.');
+  assert.equal(result.completion.status, 'complete');
+  assert.ok(p.requests.some(body => body.messages.some(message => message.role === 'system'
+    && /Run fixture_tool with the final verification target/.test(message.content || ''))));
+});
+
+test('follow-up questions carry saved tool evidence from the previous answer', async t => {
+  let checked = false;
+  const p = await provider(t, body => {
+    const saved = body.messages.find(message => message.role === 'system' && /Recent tool evidence saved/.test(message.content || ''));
+    assert.ok(saved, 'prior evidence context is included in follow-up requests');
+    assert.match(saved.content, /\[evidence:e_saved1234567890\] fixture_tool/);
+    assert.match(saved.content, /verified key material/);
+    checked = true;
+    return textReply('Follow-up answer.');
+  });
+  const s = session();
+  s.chatHistory = [
+    { role: 'user', content: 'Recover the key.' },
+    { role: 'assistant', content: 'Recovered [evidence:e_saved1234567890].', evidence: [
+      { id: 'e_saved1234567890', tool: 'fixture_tool', args: { probe: 1 }, ok: true, text: 'Probe 1: verified key material found in bytes.' },
+    ] },
+  ];
+  const result = await answerQuestion(s, 'Continue from what you found.', p.config);
+  assert.equal(checked, true);
+  assert.equal(result.answer, 'Follow-up answer.');
+  assert.equal(result.completion.status, 'complete');
+});
+
 test('fallback models share the analysis budget instead of restarting an unlimited loop', async t => {
   const previous = process.env.REVA_AGENT_MAX_TURNS;
   process.env.REVA_AGENT_MAX_TURNS = '3';

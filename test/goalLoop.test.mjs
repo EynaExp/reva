@@ -7,12 +7,12 @@ test('agent limits have useful defaults and bound invalid or excessive configura
   const previous = names.map(name => process.env[name]);
   t.after(() => names.forEach((name, i) => { if (previous[i] === undefined) delete process.env[name]; else process.env[name] = previous[i]; }));
   names.forEach(name => delete process.env[name]);
-  assert.deepEqual(goalLimits(), { turns: 32, toolCalls: 128, reviews: 6 });
+  assert.deepEqual(goalLimits(), { turns: 128, toolCalls: 128, reviews: 6 });
   names.forEach(name => { process.env[name] = '9999'; });
-  assert.deepEqual(goalLimits(), { turns: 96, toolCalls: 384, reviews: 12 });
+  assert.deepEqual(goalLimits(), { turns: 384, toolCalls: 384, reviews: 12 });
   for (const value of ['0', '-1', 'NaN', '1.5', 'Infinity']) {
     names.forEach(name => { process.env[name] = value; });
-    assert.deepEqual(goalLimits(), { turns: 32, toolCalls: 128, reviews: 6 });
+    assert.deepEqual(goalLimits(), { turns: 128, toolCalls: 128, reviews: 6 });
   }
 });
 
@@ -33,6 +33,14 @@ test('progress detection ignores object key order and allows polling and changed
   assert.equal(recordProgress(state, [result]), 2);
   assert.equal(recordProgress(state, [{ ...result, text: 'Found main' }]), 0);
   assert.equal(recordProgress(state, [{ tool: 'sandbox_exec_poll', args: { runId: 'same' }, ok: true, text: 'running' }]), 0);
+});
+
+test('progress detection ignores timing noise in repeated identical tool results', () => {
+  const state = {};
+  const result = { tool: 'sandbox_exec', args: { command: 'ls' }, ok: true, text: 'exit=0 · 42 ms\n--- stdout ---\nfile.bin' };
+  assert.equal(recordProgress(state, [result]), 0);
+  assert.equal(recordProgress(state, [{ ...result, text: 'exit=0 · 97 ms\n--- stdout ---\nfile.bin' }]), 1);
+  assert.equal(recordProgress(state, [{ ...result, text: 'exit=0 · 12 ms\n--- stdout ---\nother.bin' }]), 0);
 });
 
 test('review evidence is bounded and truncation is explicit without mutating saved evidence', () => {
