@@ -1,16 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.2.1 — 2026-12-29
 
 ### Fixed
 
 - **Long analyses stop looping and reach the deliverable**: the default analysis budget is now 128 turns (maximum 384), long tool loops get periodic progress checkpoints reviewed against the request with concrete redirection when an approach only produces minor variations, repeated identical results ignore volatile timing text, and follow-up questions carry saved evidence from the previous answer. `.NET` prompts point to `inspect_dotnet`/disassembly tools and existing libraries instead of hand-written metadata parsers.
 - **Sandbox package installs work and persist**: `sandbox_install` now installs pip and apt packages into the container filesystem as root, so packages survive idle sandbox stop/start instead of being lost with the home tmpfs. Compose publishes REVA's allowlist egress proxy on port 3128 so sibling sandbox containers can reach it; install failures explain proxy reachability separately from disabled networking.
-
-## 1.2.1 — 2026-12-29
-
-### Fixed
-
 - **Stop analysis across network disconnects**: the Stop button keeps its cancellation intent when the `/stop` request fails due to a dropped connection, retries automatically with backoff and immediately on reconnect, and waits for the server to record `cancelled` before refreshing the UI. Transient failures while refreshing job state retry instead of removing the Stop button.
 - **Context-window overflow no longer stops an answer**: long tool loops and long conversations are bounded with `REVA_LLM_CONTEXT_TOKENS` (default 30000). Older tool outputs are condensed iteratively into evidence references (`[evidence:ID]`) while full outputs stay in the saved session, assistant `tool_calls` stay paired with their `tool_call_id` results, and the current question is preserved. Provider context-length rejections condense the live conversation progressively and retry through smaller budgets until the model accepts it, so multi-turn analyses continue to a complete answer instead of failing mid-run. If even the minimum context cannot fit, the error explains how to adjust `REVA_LLM_CONTEXT_TOKENS`, shorten the question, or choose a larger-context model.
 
