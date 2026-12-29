@@ -155,32 +155,55 @@ function condenseGroup(group, strict) {
   return lines.filter(Boolean).join('\n');
 }
 
-/** Bound a provider request by condensing older tool evidence, never breaking tool_call_id pairs. */
+/**
+ * Bound a provider request by condensing older tool evidence, never breaking
+ * tool_call_id pairs and never dropping the current question. Iterates until the
+ * bounded payload actually fits the requested budget or reaches a safe minimum.
+ */
 export function compactMessages(messages = [], { strict = false, budgetChars = CONTEXT_CHARS } = {}) {
-  const budget = strict ? Math.round(budgetChars * 0.5) : budgetChars;
+  const budget = Math.max(600, strict ? Math.round(budgetChars * 0.5) : budgetChars);
   if (messagesChars(messages) <= budget) return messages;
   const groups = messageGroups(messages);
   const leading = [];
   let start = 0;
   while (start < groups.length && groups[start].role === 'system') leading.push(...groups[start++].messages);
   const rest = groups.slice(start);
-  const keep = strict ? 2 : 6;
-  const recent = rest.slice(Math.max(0, rest.length - keep));
-  const earlier = rest.slice(0, Math.max(0, rest.length - keep));
-  const summary = earlier.map(group => condenseGroup(group, strict)).filter(Boolean).join('\n')
-    .slice(0, strict ? 2000 : 6000);
-  const head = leading.map(message => capMessage(message, strict ? 6000 : 14000));
-  const question = rest.find(group => group.messages.some(message => message.role === 'user'));
-  const questionGroup = question ? [question.messages.map(message => capMessage(message, strict ? 2000 : 6000))] : [];
-  const notes = summary ? [{ role: 'user', content: `Earlier analysis context (condensed; full evidence remains in the session):\n${summary}` }] : [];
-  let tail = recent.map(group => group.messages.map(message => capMessage(message, strict ? 1600 : 4500)));
-  if (question && !recent.includes(question)) tail = [...questionGroup, ...tail];
-  const assembled = () => [...head, ...notes, ...tail.flat()];
-  while (messagesChars(assembled()) > budget && tail.length > 1) tail.shift();
-  if (messagesChars(assembled()) > budget) {
-    tail = tail.map(group => group.map(message => capMessage(message, strict ? 800 : 1600)));
+  const question = rest.find(group => group.messages.some(message => message.role === 'user')) || null;
+  let recent = rest.slice(Math.max(0, rest.length - (strict ? 2 : 6)));
+  if (question && !recent.includes(question)) recent = [question, ...recent];
+
+  let headCap = strict ? 6000 : 14000;
+  let msgCap = strict ? 1600 : 4500;
+  let summaryCap = strict ? 2000 : 6000;
+  let result = [];
+  for (let pass = 0; pass < 16; pass++) {
+    const earlier = rest.filter(group => !recent.includes(group));
+    const condensed = earlier.map(group => condenseGroup(group, strict || pass > 2))
+      .filter(Boolean).join('\n').slice(0, summaryCap);
+    const notes = condensed
+      ? [{ role: 'user', content: `Earlier analysis context (condensed; full evidence remains in the session):\n${condensed}` }]
+      : [];
+    const questionFirst = Boolean(question) && recent[0] === question;
+    result = [
+      ...leading.map(message => capMessage(message, headCap)),
+      ...(questionFirst ? question.messages.map(message => capMessage(message, msgCap)) : []),
+      ...notes,
+      ...recent.filter(group => !questionFirst || group !== question)
+        .flatMap(group => group.messages.map(message => capMessage(message, msgCap))),
+    ];
+    if (messagesChars(result) <= budget) break;
+    if (recent.length > 1 && pass < 4) {
+      const drop = recent.findIndex(group => group !== question);
+      if (drop >= 0) recent.splice(drop, 1);
+      else break;
+    } else if (msgCap <= 400 && summaryCap <= 0 && headCap <= 600) break;
+    else {
+      msgCap = Math.max(400, Math.round(msgCap * 0.5));
+      summaryCap = Math.round(summaryCap * 0.5);
+      headCap = Math.max(600, Math.round(headCap * 0.5));
+    }
   }
-  return assembled();
+  return result;
 }
 
 function recentChatHistory(history = []) {
@@ -1008,69 +1031,86 @@ function assertNoProviderBlock(data) {
   throw err;
 }
 
-async function chatCompletionOnce(config, body, signal, onProgress, compactLevel = 0) {
-  const timeout = createRequestTimeout(signal);
-  const touch = () => timeout.touch();
-  const observedProgress = onProgress
-    ? (event) => { touch(); onProgress(event); }
-    : onProgress;
-  const prepared = compactLevel > 0 || messagesChars(body.messages || []) > CONTEXT_CHARS
-    ? { ...body, messages: compactMessages(body.messages || [], { strict: compactLevel >= 2 }) }
-    : body;
-  const overflowRetry = detail => {
-    if (compactLevel >= 2 || !isContextOverflowDetail(detail)) return false;
-    observedProgress?.({ type: 'status', text: 'Context window full — condensing older tool evidence and retrying' });
-    return true;
-  };
-  const fail = (status, detail) => {
-    if (isContextOverflowStatus(status, detail) && overflowRetry(detail)) return null;
-    const err = new Error(describeHttpError(status, detail, config));
-    err.status = status;
-    throw err;
-  };
+// Successive context budgets tried when a provider reports its context window
+// is full. Compaction shrinks the live message array in place so later turns
+// stay inside the window instead of hitting the same error on every call.
+const CONTEXT_SHRINK_STEPS = [1, 0.5, 0.25, 0.12, 0.06, 0.03];
+const MIN_CONTEXT_CHARS = 1200;
 
-  try {
-    let request = providerRequest(config, prepared, { stream: Boolean(onProgress) });
-    let resp = await apiFetch(request.url, { ...request.init, signal: timeout.signal }, config);
-    touch();
-    if (!resp.ok && !config.responses && !nativeLlm[config.type] && onProgress && [400, 422].includes(resp.status)) {
-      const detail = await readError(resp, config);
-      if (/stream/i.test(detail) && /unsupported|not supported|not allowed|must be false|disabled/i.test(detail)) {
-        onProgress({ type: 'status', text: 'This provider does not support streaming; waiting for its response' });
-        request = providerRequest(config, prepared);
-        resp = await apiFetch(request.url, { ...request.init, signal: timeout.signal }, config);
-        touch();
-      } else {
-        if (fail(resp.status, detail) === null) return await chatCompletionOnce(config, body, signal, onProgress, compactLevel + 1);
-      }
-    }
-    if (!resp.ok && config.responses && resp.status === 400) {
-      const detail = await readError(resp, config);
-      if (/upstream request failed|function_call_output requires call_id|previous_response_id/i.test(detail)) {
-        request = providerRequest(config, prepared, { sanitizeHistory: true });
-        resp = await apiFetch(request.url, { ...request.init, signal: timeout.signal }, config);
-        touch();
-      } else {
-        if (fail(resp.status, detail) === null) return await chatCompletionOnce(config, body, signal, onProgress, compactLevel + 1);
-      }
-    }
+async function chatCompletionOnce(config, body, signal, onProgress) {
+  let step = 0;
+  let budget = CONTEXT_CHARS;
+  const messages = Array.isArray(body.messages) ? body.messages : null;
+  if (messages && messagesChars(messages) > budget) {
+    messages.splice(0, messages.length, ...compactMessages(messages, { budgetChars: budget }));
+  }
+  let overflowNotice = '';
 
-    if (!resp.ok) {
-      if (fail(resp.status, await readError(resp, config)) === null) {
-        return await chatCompletionOnce(config, body, signal, onProgress, compactLevel + 1);
-      }
-    }
+  while (true) {
+    const timeout = createRequestTimeout(signal);
+    const touch = () => timeout.touch();
+    const observedProgress = onProgress
+      ? (event) => { touch(); onProgress(event); }
+      : onProgress;
 
-    return await parseProviderReply(resp, config, observedProgress, touch);
-  } catch (err) {
-    if (err.contextOverflow && overflowRetry(err.message)) {
-      return await chatCompletionOnce(config, body, signal, onProgress, compactLevel + 1);
+    const shrinkContext = detail => {
+      if (step >= CONTEXT_SHRINK_STEPS.length - 1 || budget <= MIN_CONTEXT_CHARS) return false;
+      step++;
+      budget = Math.max(MIN_CONTEXT_CHARS, Math.round(CONTEXT_CHARS * CONTEXT_SHRINK_STEPS[step]));
+      if (messages) {
+        const compacted = compactMessages(messages, { budgetChars: budget, strict: step >= 2 });
+        messages.splice(0, messages.length, ...compacted);
+      }
+      overflowNotice = ` (context condensed to ~${Math.round(budget / 1000)}k chars after: ${String(detail).slice(0, 160)})`;
+      observedProgress?.({ type: 'status', text: 'Context window full — condensing older tool evidence and retrying' });
+      return true;
+    };
+    const fail = (status, detail) => {
+      if (isContextOverflowStatus(status, detail) && shrinkContext(detail)) return null;
+      const err = new Error(describeHttpError(status, detail, config) + overflowNotice);
+      err.status = status;
+      throw err;
+    };
+
+    try {
+      let request = providerRequest(config, body, { stream: Boolean(onProgress) });
+      let resp = await apiFetch(request.url, { ...request.init, signal: timeout.signal }, config);
+      touch();
+      if (!resp.ok && !config.responses && !nativeLlm[config.type] && onProgress && [400, 422].includes(resp.status)) {
+        const detail = await readError(resp, config);
+        if (/stream/i.test(detail) && /unsupported|not supported|not allowed|must be false|disabled/i.test(detail)) {
+          onProgress({ type: 'status', text: 'This provider does not support streaming; waiting for its response' });
+          request = providerRequest(config, body);
+          resp = await apiFetch(request.url, { ...request.init, signal: timeout.signal }, config);
+          touch();
+        } else {
+          if (fail(resp.status, detail) === null) continue;
+        }
+      }
+      if (!resp.ok && config.responses && resp.status === 400) {
+        const detail = await readError(resp, config);
+        if (/upstream request failed|function_call_output requires call_id|previous_response_id/i.test(detail)) {
+          request = providerRequest(config, body, { sanitizeHistory: true });
+          resp = await apiFetch(request.url, { ...request.init, signal: timeout.signal }, config);
+          touch();
+        } else {
+          if (fail(resp.status, detail) === null) continue;
+        }
+      }
+      if (!resp.ok) {
+        if (fail(resp.status, await readError(resp, config)) === null) continue;
+      }
+
+      return await parseProviderReply(resp, config, observedProgress, touch);
+    } catch (err) {
+      if (err.contextOverflow && shrinkContext(err.message)) continue;
+      const reason = timeout.reason();
+      if (reason && reason !== 'caller' && !signal?.aborted) throw requestTimeoutError(reason);
+      if (overflowNotice && !err.message.includes('context condensed')) err.message += overflowNotice;
+      throw err;
+    } finally {
+      timeout.cleanup();
     }
-    const reason = timeout.reason();
-    if (reason && reason !== 'caller' && !signal?.aborted) throw requestTimeoutError(reason);
-    throw err;
-  } finally {
-    timeout.cleanup();
   }
 }
 
