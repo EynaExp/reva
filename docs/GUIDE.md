@@ -394,6 +394,13 @@ server or its environment. Longer histories consume more model context, can cost
 more, and must fit the selected model's context window. A compatibility retry for
 Responses endpoints that reject prior turns uses a shorter, condensed transcript.
 
+REVA bounds each provider request with `REVA_LLM_CONTEXT_TOKENS` (default 30000,
+roughly 105000 characters). When a long analysis or conversation approaches that
+budget, older tool results are condensed into evidence references while full
+outputs remain saved in the session, and a provider context-length rejection
+triggers a tighter condensation and retry instead of stopping the answer. Lower
+this value for models with smaller context windows.
+
 A slow model is not treated as a stalled one: `REVA_LLM_IDLE_TIMEOUT_MS` (default
 300000, or `REVA_LLM_TIMEOUT_MS` for the older name) aborts only when the provider
 sends nothing for that long, and every streamed chunk resets it. Reasoning tokens,

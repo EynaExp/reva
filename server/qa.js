@@ -21,6 +21,13 @@ const LLM_MAX_TIMEOUT_MS = Number(process.env.REVA_LLM_MAX_TIMEOUT_MS ?? 30 * 60
 // of hanging the dialog forever when an endpoint accepts the socket but never
 // answers.
 const PROBE_TIMEOUT_MS = Math.min(LLM_IDLE_TIMEOUT_MS, 45_000);
+// Bound each provider request so long tool loops and long conversations do not
+// hit the model's context window mid-answer. Older tool outputs are condensed
+// into evidence references while full outputs stay in the saved session.
+const CONTEXT_TOKENS = Math.max(2000, Number(process.env.REVA_LLM_CONTEXT_TOKENS) || 30000);
+const CONTEXT_CHARS = Math.round(CONTEXT_TOKENS * 3.5);
+const HISTORY_CHARS = Math.min(CONTEXT_CHARS, 30_000);
+const CONTEXT_OVERFLOW_DETAIL = /context.?length|maximum context|context window|token limit|too many tokens|exceeds? .*tokens|request too large|input.?too long|prompt is too long|max_input_tokens/i;
 
 /**
  * Combined caller + idle + absolute timeout. `touch()` is called whenever the
@@ -81,6 +88,124 @@ function truncate(str, max = 12000) {
   if (typeof str !== 'string') str = JSON.stringify(str, null, 2) || '';
   if (str.length <= max) return str;
   return str.slice(0, max) + `\n... [truncated ${str.length - max} chars]`;
+}
+
+function messageChars(message) {
+  const content = contentToText(message.content);
+  const args = Array.isArray(message.tool_calls)
+    ? message.tool_calls.reduce((sum, call) => sum + String(call?.function?.arguments || '').length, 0)
+    : 0;
+  return content.length + args + 40;
+}
+
+function messagesChars(messages = []) {
+  return messages.reduce((sum, message) => sum + messageChars(message), 0);
+}
+
+function capMessage(message, limit) {
+  const content = contentToText(message.content);
+  if (content.length <= limit) return message;
+  const trimmed = truncate(content, limit);
+  if (typeof message.content === 'string') return { ...message, content: trimmed };
+  if (Array.isArray(message.content)) return { ...message, content: [{ type: 'text', text: trimmed }] };
+  return { ...message, content: trimmed };
+}
+
+/** Keep assistant tool_calls paired with their tool results as one unit. */
+function messageGroups(messages = []) {
+  const groups = [];
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index];
+    if (message.role === 'system' || message.role === 'developer') {
+      groups.push({ role: 'system', messages: [message] });
+      continue;
+    }
+    if (Array.isArray(message.tool_calls) && message.tool_calls.length) {
+      const group = [message];
+      const ids = new Set(message.tool_calls.map(call => call.id));
+      while (index + 1 < messages.length && messages[index + 1].role === 'tool'
+          && ids.has(messages[index + 1].tool_call_id)) {
+        group.push(messages[++index]);
+      }
+      groups.push({ role: 'tool', messages: group });
+      continue;
+    }
+    groups.push({ role: 'normal', messages: [message] });
+  }
+  return groups;
+}
+
+function condenseGroup(group, strict) {
+  const lines = [];
+  for (const message of group.messages) {
+    if (message.role === 'tool') {
+      const text = contentToText(message.content).trim();
+      const evidenceId = text.match(/\[evidence:[^\]]+\]/)?.[0] || '';
+      const status = text.match(/Tool status: (success|failed)/)?.[1] || '';
+      const body = text.replace(/^\[evidence:[^\]]+\]\s*/, '').replace(/^Tool status: (success|failed)\s*/, '').trim();
+      lines.push([evidenceId, status ? `(${status})` : '', body.slice(0, strict ? 120 : 260)].filter(Boolean).join(' ').trim());
+    } else {
+      const text = contentToText(message.content).trim();
+      if (text) lines.push(`${message.role}: ${text.slice(0, strict ? 160 : 320)}`);
+      if (Array.isArray(message.tool_calls)) {
+        lines.push(`called: ${message.tool_calls.map(call => call?.function?.name || 'unknown').join(', ')}`);
+      }
+    }
+  }
+  return lines.filter(Boolean).join('\n');
+}
+
+/** Bound a provider request by condensing older tool evidence, never breaking tool_call_id pairs. */
+export function compactMessages(messages = [], { strict = false, budgetChars = CONTEXT_CHARS } = {}) {
+  const budget = strict ? Math.round(budgetChars * 0.5) : budgetChars;
+  if (messagesChars(messages) <= budget) return messages;
+  const groups = messageGroups(messages);
+  const leading = [];
+  let start = 0;
+  while (start < groups.length && groups[start].role === 'system') leading.push(...groups[start++].messages);
+  const rest = groups.slice(start);
+  const keep = strict ? 2 : 6;
+  const recent = rest.slice(Math.max(0, rest.length - keep));
+  const earlier = rest.slice(0, Math.max(0, rest.length - keep));
+  const summary = earlier.map(group => condenseGroup(group, strict)).filter(Boolean).join('\n')
+    .slice(0, strict ? 2000 : 6000);
+  const head = leading.map(message => capMessage(message, strict ? 6000 : 14000));
+  const question = rest.find(group => group.messages.some(message => message.role === 'user'));
+  const questionGroup = question ? [question.messages.map(message => capMessage(message, strict ? 2000 : 6000))] : [];
+  const notes = summary ? [{ role: 'user', content: `Earlier analysis context (condensed; full evidence remains in the session):\n${summary}` }] : [];
+  let tail = recent.map(group => group.messages.map(message => capMessage(message, strict ? 1600 : 4500)));
+  if (question && !recent.includes(question)) tail = [...questionGroup, ...tail];
+  const assembled = () => [...head, ...notes, ...tail.flat()];
+  while (messagesChars(assembled()) > budget && tail.length > 1) tail.shift();
+  if (messagesChars(assembled()) > budget) {
+    tail = tail.map(group => group.map(message => capMessage(message, strict ? 800 : 1600)));
+  }
+  return assembled();
+}
+
+function recentChatHistory(history = []) {
+  const groups = messageGroups(history);
+  const selected = [];
+  const limit = chatHistoryMessageLimit();
+  let chars = 0;
+  let count = 0;
+  for (let index = groups.length - 1; index >= 0; index--) {
+    const group = groups[index].messages.map(message => capMessage(message, 6000));
+    const size = messagesChars(group);
+    if (selected.length && (chars + size > HISTORY_CHARS || count + group.length > limit)) break;
+    selected.unshift(...group);
+    chars += size;
+    count += group.length;
+  }
+  return selected;
+}
+
+function isContextOverflowDetail(detail) {
+  return CONTEXT_OVERFLOW_DETAIL.test(String(detail || ''));
+}
+
+function isContextOverflowStatus(status, detail) {
+  return [400, 413, 422].includes(Number(status)) && isContextOverflowDetail(detail);
 }
 
 function formatJsonBlock(data) {
@@ -380,6 +505,7 @@ async function parseProviderReply(resp, config, onProgress, onActivity) {
       if (config.apiKey) detail = detail.replaceAll(config.apiKey, '[redacted]');
       const code = String(event.response?.error?.code || event.error?.code || event.code || '');
       const err = new Error(`AI model stream failed: ${detail.slice(0, 500)}`);
+      if (isContextOverflowDetail(`${code} ${detail}`)) err.contextOverflow = true;
       // Some gateways return HTTP 200 and then report a transient upstream
       // failure inside the event stream. Treat it like a 5xx so the normal
       // retry loop gets another account or turn instead of failing the job.
@@ -427,6 +553,9 @@ function describeHttpError(status, detail, config) {
   }
   if (status === 400 && /upstream request failed/i.test(detail)) {
     return 'The AI provider is temporarily rejecting requests (400: Upstream request failed). Try again or choose another model.';
+  }
+  if (isContextOverflowStatus(status, detail)) {
+    return `The model's context window is full (${status}): ${detail} Start a new question, pick a model with a larger context window, or lower REVA_LLM_CONTEXT_TOKENS.`.trim();
   }
   return `AI model request failed (${status}): ${detail}`.trim();
 }
@@ -879,51 +1008,64 @@ function assertNoProviderBlock(data) {
   throw err;
 }
 
-async function chatCompletionOnce(config, body, signal, onProgress) {
+async function chatCompletionOnce(config, body, signal, onProgress, compactLevel = 0) {
   const timeout = createRequestTimeout(signal);
   const touch = () => timeout.touch();
   const observedProgress = onProgress
     ? (event) => { touch(); onProgress(event); }
     : onProgress;
+  const prepared = compactLevel > 0 || messagesChars(body.messages || []) > CONTEXT_CHARS
+    ? { ...body, messages: compactMessages(body.messages || [], { strict: compactLevel >= 2 }) }
+    : body;
+  const overflowRetry = detail => {
+    if (compactLevel >= 2 || !isContextOverflowDetail(detail)) return false;
+    observedProgress?.({ type: 'status', text: 'Context window full — condensing older tool evidence and retrying' });
+    return true;
+  };
+  const fail = (status, detail) => {
+    if (isContextOverflowStatus(status, detail) && overflowRetry(detail)) return null;
+    const err = new Error(describeHttpError(status, detail, config));
+    err.status = status;
+    throw err;
+  };
 
   try {
-    let request = providerRequest(config, body, { stream: Boolean(onProgress) });
+    let request = providerRequest(config, prepared, { stream: Boolean(onProgress) });
     let resp = await apiFetch(request.url, { ...request.init, signal: timeout.signal }, config);
     touch();
     if (!resp.ok && !config.responses && !nativeLlm[config.type] && onProgress && [400, 422].includes(resp.status)) {
       const detail = await readError(resp, config);
       if (/stream/i.test(detail) && /unsupported|not supported|not allowed|must be false|disabled/i.test(detail)) {
         onProgress({ type: 'status', text: 'This provider does not support streaming; waiting for its response' });
-        request = providerRequest(config, body);
+        request = providerRequest(config, prepared);
         resp = await apiFetch(request.url, { ...request.init, signal: timeout.signal }, config);
         touch();
       } else {
-        const err = new Error(describeHttpError(resp.status, detail, config));
-        err.status = resp.status;
-        throw err;
+        if (fail(resp.status, detail) === null) return await chatCompletionOnce(config, body, signal, onProgress, compactLevel + 1);
       }
     }
     if (!resp.ok && config.responses && resp.status === 400) {
       const detail = await readError(resp, config);
       if (/upstream request failed|function_call_output requires call_id|previous_response_id/i.test(detail)) {
-        request = providerRequest(config, body, { sanitizeHistory: true });
+        request = providerRequest(config, prepared, { sanitizeHistory: true });
         resp = await apiFetch(request.url, { ...request.init, signal: timeout.signal }, config);
         touch();
       } else {
-        const err = new Error(describeHttpError(resp.status, detail, config));
-        err.status = resp.status;
-        throw err;
+        if (fail(resp.status, detail) === null) return await chatCompletionOnce(config, body, signal, onProgress, compactLevel + 1);
       }
     }
 
     if (!resp.ok) {
-      const err = new Error(describeHttpError(resp.status, await readError(resp, config), config));
-      err.status = resp.status;
-      throw err;
+      if (fail(resp.status, await readError(resp, config)) === null) {
+        return await chatCompletionOnce(config, body, signal, onProgress, compactLevel + 1);
+      }
     }
 
     return await parseProviderReply(resp, config, observedProgress, touch);
   } catch (err) {
+    if (err.contextOverflow && overflowRetry(err.message)) {
+      return await chatCompletionOnce(config, body, signal, onProgress, compactLevel + 1);
+    }
     const reason = timeout.reason();
     if (reason && reason !== 'caller' && !signal?.aborted) throw requestTimeoutError(reason);
     throw err;
@@ -1054,7 +1196,7 @@ async function runLlmQa(session, question, llmConfig, onEvent = () => {}, signal
       '\nWhen using tool evidence, cite it as [evidence:ID] using the ID supplied with the result. Never invent evidence IDs.\n' +
       (state.decisionMode ? 'DECISION_HELP_MODE: Help the user choose based on the situation they gave. Answer normally, then end with exactly one fenced block named reva-decision containing valid JSON with shape {"question":"short question or choice prompt","options":[{"label":"short option title","description":"brief trade-off or explanation","reply":"concise user message to send if chosen"}]}. Include 2 to 5 distinct options. If essential context is missing, ask one focused clarifying question in question and make the options plausible answers (include Other when useful); otherwise provide practical, situation-specific recommendations with trade-offs. Do not invent context or imply unverified results. Keep all JSON string values plain text. Do not omit the block.\n' : '') +
       (findingsContext(session) ? `Saved findings (user annotations; verify against evidence):\n${findingsContext(session)}` : '') },
-    ...(state.history || session.chatHistory || []).slice(-chatHistoryMessageLimit()).map(m => ({ role: m.role, content: m.content })),
+    ...recentChatHistory(state.history || session.chatHistory || []),
     { role: 'user', content: question },
     ...(state.priorToolMessages || []),
   ];
