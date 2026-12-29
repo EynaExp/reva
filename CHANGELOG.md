@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.2 — 2026-12-29
+
+### Fixed
+
+- **Native Save dialog for client downloads**: shared files, **Download all (.zip)** and exports open a file chooser starting in `~/Downloads` / `%USERPROFILE%\Downloads` with the suggested filename; saving writes the chosen path with overwrite confirmation and cancelling cancels the download.
+- **Long analyses reach the deliverable**: 128-turn default budget, progress checkpoints with reviewer redirection, timing-insensitive loop detection, saved-evidence follow-ups, and `.NET` tool/library guidance.
+- **Sandbox package installs persist**: `sandbox_install` installs pip/apt packages into the container filesystem so they survive idle sandbox restarts; Compose publishes the allowlist egress proxy on port 3128.
+- **Reliable stop and context recovery**: stop retries across network disconnects and long conversations compact/retry within the model context window.
+
+### Packages
+
+- `reva-1.2.2-linux-x86_64.tar.gz` — full Linux app with `install.sh`
+- `reva_1.2.2_amd64.deb` — Debian package (`/opt/reva`, desktop entry and icon)
+- `reva-1.2.2-windows-x64.zip` — standalone Windows client + `WebView2Loader.dll`
+
 ## 1.2.1 — 2026-12-29
 
 ### Fixed

@@ -11,10 +11,12 @@ that sandbox's volume, and lets you ask an AI model questions about the package.
 all REA MCP tools (decompile, disassemble, xrefs, strings, crypto, audit, emulate, …) on the real
 files.
 
-## What's new in 1.2.1
+## What's new in 1.2.2
 
+- Client downloads open a native Save dialog so you choose the folder and filename.
 - Stop analysis survives network disconnects: cancellation retries until the server confirms it.
 - Long analyses condense older tool evidence iteratively and retry with smaller context instead of stopping when the model's context window fills.
+- Long tool loops get progress checkpoints, and sandbox package installs persist across restarts.
 
 See the full [CHANGELOG](../CHANGELOG.md) for every addition and fix. Highlights of 1.2:
 
