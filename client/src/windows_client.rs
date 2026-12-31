@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::env;
 use std::fs;
+use std::mem::size_of;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::thread;
@@ -11,14 +12,21 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::{IconExtWindows, WindowExtWindows};
 use tao::window::{Icon, Window, WindowBuilder};
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, GetSaveFileNameW, OPENFILENAMEW, OFN_EXPLORER, OFN_FILEMUSTEXIST,
     OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST,
 };
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::Shell::{
+    ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
+    NOTIFYICONDATAW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    MessageBoxW, MB_ICONERROR, MB_OK, SW_SHOWNORMAL,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+    GetCursorPos, LoadIconW, MessageBoxW, PostMessageW, RegisterClassExW, SetForegroundWindow,
+    TrackPopupMenu, MF_SEPARATOR, MF_STRING, MB_ICONERROR, MB_OK, SW_SHOWNORMAL, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, WM_APP, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSEXW,
 };
 use wry::{NewWindowResponse, WebView, WebViewBuilder};
 
@@ -357,6 +365,8 @@ enum UserEvent {
     Ipc(String),
     TitleChanged(String),
     ExternalUrl(String),
+    TrayShow,
+    TrayQuit,
     LoginResult {
         base: String,
         username: String,
@@ -364,6 +374,160 @@ enum UserEvent {
         remember: bool,
         result: Result<String, String>,
     },
+}
+
+const TRAY_CALLBACK_MESSAGE: u32 = WM_APP + 1;
+const TRAY_ICON_ID: u32 = 1;
+const TRAY_CMD_OPEN: u32 = 1;
+const TRAY_CMD_QUIT: u32 = 2;
+
+thread_local! {
+    static TRAY_PROXY: RefCell<Option<EventLoopProxy<UserEvent>>> = RefCell::new(None);
+}
+
+struct TrayIcon {
+    hwnd: HWND,
+}
+
+impl TrayIcon {
+    fn remove_icon(&self) {
+        unsafe {
+            let data = NOTIFYICONDATAW {
+                cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+                hWnd: self.hwnd,
+                uID: TRAY_ICON_ID,
+                ..Default::default()
+            };
+            Shell_NotifyIconW(NIM_DELETE, &data);
+        }
+    }
+}
+
+impl Drop for TrayIcon {
+    fn drop(&mut self) {
+        self.remove_icon();
+        unsafe {
+            DestroyWindow(self.hwnd);
+        }
+        TRAY_PROXY.with(|slot| *slot.borrow_mut() = None);
+    }
+}
+
+fn send_tray_event(event: UserEvent) {
+    TRAY_PROXY.with(|slot| {
+        if let Some(proxy) = slot.borrow().as_ref() {
+            let _ = proxy.send_event(event);
+        }
+    });
+}
+
+unsafe fn show_tray_menu(hwnd: HWND) {
+    let menu = CreatePopupMenu();
+    if menu.is_null() {
+        return;
+    }
+    let open_label = wide_null("Open REVA");
+    let quit_label = wide_null("Quit REVA");
+    AppendMenuW(menu, MF_STRING, TRAY_CMD_OPEN as usize, open_label.as_ptr());
+    AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+    AppendMenuW(menu, MF_STRING, TRAY_CMD_QUIT as usize, quit_label.as_ptr());
+    let mut cursor = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut cursor);
+    SetForegroundWindow(hwnd);
+    let command = TrackPopupMenu(
+        menu,
+        TPM_RIGHTBUTTON | TPM_RETURNCMD,
+        cursor.x,
+        cursor.y,
+        0,
+        hwnd,
+        std::ptr::null(),
+    ) as u32;
+    DestroyMenu(menu);
+    PostMessageW(hwnd, WM_NULL, 0, 0);
+    match command {
+        TRAY_CMD_OPEN => send_tray_event(UserEvent::TrayShow),
+        TRAY_CMD_QUIT => send_tray_event(UserEvent::TrayQuit),
+        _ => {}
+    }
+}
+
+unsafe extern "system" fn tray_wnd_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if message == TRAY_CALLBACK_MESSAGE {
+        match lparam as u32 {
+            WM_LBUTTONUP | WM_LBUTTONDBLCLK => send_tray_event(UserEvent::TrayShow),
+            WM_RBUTTONUP => show_tray_menu(hwnd),
+            _ => {}
+        }
+        return 0;
+    }
+    DefWindowProcW(hwnd, message, wparam, lparam)
+}
+
+fn create_tray(proxy: EventLoopProxy<UserEvent>) -> Option<TrayIcon> {
+    unsafe {
+        let class_name = wide_null("RevaClientTrayWindow");
+        let instance = GetModuleHandleW(std::ptr::null());
+        let window_class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            style: 0,
+            lpfnWndProc: Some(tray_wnd_proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: instance,
+            hIcon: std::ptr::null_mut(),
+            hCursor: std::ptr::null_mut(),
+            hbrBackground: std::ptr::null_mut(),
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: class_name.as_ptr(),
+            hIconSm: std::ptr::null_mut(),
+        };
+        RegisterClassExW(&window_class);
+        let hwnd = CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            class_name.as_ptr(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            instance,
+            std::ptr::null(),
+        );
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut icon = LoadIconW(instance, 1usize as *const u16);
+        if icon.is_null() {
+            icon = LoadIconW(std::ptr::null_mut(), 32512usize as *const u16);
+        }
+        let mut data = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: hwnd,
+            uID: TRAY_ICON_ID,
+            uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+            uCallbackMessage: TRAY_CALLBACK_MESSAGE,
+            hIcon: icon,
+            ..Default::default()
+        };
+        let tip: Vec<u16> = "REVA".encode_utf16().collect();
+        data.szTip[..tip.len()].copy_from_slice(&tip);
+        TRAY_PROXY.with(|slot| *slot.borrow_mut() = Some(proxy));
+        if Shell_NotifyIconW(NIM_ADD, &data) == 0 {
+            TRAY_PROXY.with(|slot| *slot.borrow_mut() = None);
+            DestroyWindow(hwnd);
+            return None;
+        }
+        Some(TrayIcon { hwnd })
+    }
 }
 
 pub fn run(
@@ -477,13 +641,38 @@ pub fn run(
         remember: startup.remember,
     };
 
+    let _tray = create_tray(proxy.clone());
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent {
-                event: WindowEvent::CloseRequested | WindowEvent::Destroyed,
+                event: WindowEvent::CloseRequested,
                 ..
             } => {
+                if _tray.is_some() {
+                    window.set_visible(false);
+                } else {
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Destroyed,
+                ..
+            } => {
+                if let Some(tray) = _tray.as_ref() {
+                    tray.remove_icon();
+                }
+                *control_flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(UserEvent::TrayShow) => {
+                window.set_visible(true);
+                window.set_minimized(false);
+                window.set_focus();
+            }
+            Event::UserEvent(UserEvent::TrayQuit) => {
+                if let Some(tray) = _tray.as_ref() {
+                    tray.remove_icon();
+                }
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(UserEvent::Ipc(body)) => {

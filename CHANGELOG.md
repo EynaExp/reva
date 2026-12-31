@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.3 — 2026-12-31
+
+### Added
+
+- **System tray for the desktop clients**: closing the Linux or Windows client window hides it in the system tray instead of quitting. The tray menu has **Open REVA** and **Quit REVA**; the Linux client uses StatusNotifierItem/AppIndicator when `libayatana-appindicator3` (or `libappindicator3`) is available, and Windows uses the notification area with left-click reopen and right-click menu. If no tray is available the close button quits normally.
+- Includes the 1.2.2 fixes: native Save dialog for client downloads, long-analysis loop checkpoints, persistent sandbox package installs, and reliable stop/context recovery.
+
+### Packages
+
+- `reva-1.2.3-linux-x86_64.tar.gz` — full Linux app with `install.sh`
+- `reva_1.2.3_amd64.deb` — Debian package (`/opt/reva`, desktop entry and icon)
+- `reva-1.2.3-windows-x64.zip` — standalone Windows client + `WebView2Loader.dll`
+
 ## 1.2.2 — 2026-12-29
 
 ### Fixed

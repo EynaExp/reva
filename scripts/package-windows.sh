@@ -85,6 +85,8 @@ First run
   the config file. Pass --debug to enable the web inspector.
 - Downloads from the web UI open a Save dialog so you can choose the folder
   and filename; it starts in %USERPROFILE%\Downloads.
+- Closing the window hides REVA in the notification area (system tray).
+  Left-click the tray icon to reopen it, or right-click for Open REVA / Quit REVA.
 
 REVA_CLIENT_CONFIG and REVA_CLIENT_DOWNLOADS_DIR are optional overrides.
 The browser web mode keeps its normal login and captcha unchanged.

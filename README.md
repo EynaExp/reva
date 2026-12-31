@@ -9,7 +9,7 @@
   A self-hosted reverse engineering workbench with an AI analyst, a per-file Docker sandbox and the REA MCP toolchain.
 </p>
 
-<p align="center"><sub><b>v1.2.2</b></sub></p>
+<p align="center"><sub><b>v1.2.3</b></sub></p>
 
 Upload a binary, firmware, package, script or archive. REVA opens it in an isolated sandbox, runs real reverse-engineering tools against it, and lets an AI model drive those tools: decompile, disassemble, map functions, find xrefs, search strings, check protections, inspect crypto, uncover vulnerabilities, and keep the evidence and findings in one workspace.
 
@@ -125,12 +125,12 @@ Add an AI provider under **Admin panel → AI models** to enable the conversatio
 
 ## Install packages
 
-Prebuilt 1.2.2 packages are attached to the [v1.2.2 release](https://github.com/EynaExp/reva/releases/tag/v1.2.2).
+Prebuilt 1.2.3 packages are attached to the [v1.2.3 release](https://github.com/EynaExp/reva/releases/tag/v1.2.3).
 
 **Linux (.deb)** — installs to `/opt/reva`, links `/usr/bin/reva` and adds the desktop client entry:
 
 ```bash
-sudo apt install ./dist/reva_1.2.2_amd64.deb
+sudo apt install ./dist/reva_1.2.3_amd64.deb
 reva web
 ```
 
@@ -139,15 +139,15 @@ If you used `dpkg -i`, run `sudo apt-get -f install` to resolve the declared Nod
 **Linux (tarball)** — installs under `~/.local` by default, or `PREFIX=/usr/local` with `sudo`:
 
 ```bash
-tar -xzf dist/reva-1.2.2-linux-x86_64.tar.gz
-bash reva-1.2.2-linux-x86_64/install.sh
+tar -xzf dist/reva-1.2.3-linux-x86_64.tar.gz
+bash reva-1.2.3-linux-x86_64/install.sh
 ```
 
 **Windows (client zip)** — standalone desktop client; connect it to a REVA team server:
 
 ```powershell
-Expand-Archive dist/reva-1.2.2-windows-x64.zip
-.\reva-1.2.2-windows-x64\reva-client.exe
+Expand-Archive dist/reva-1.2.3-windows-x64.zip
+.\reva-1.2.3-windows-x64\reva-client.exe
 ```
 
 Keep `WebView2Loader.dll` beside `reva-client.exe` and install the Microsoft Edge WebView2 Runtime if it is missing.

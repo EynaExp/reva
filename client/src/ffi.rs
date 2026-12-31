@@ -51,6 +51,10 @@ type GtkButtonNewWithLabel = unsafe extern "C" fn(*const c_char) -> *mut c_void;
 type GtkCheckButtonNewWithLabel = unsafe extern "C" fn(*const c_char) -> *mut c_void;
 type GtkToggleButtonGetActive = unsafe extern "C" fn(*mut c_void) -> c_int;
 type GtkToggleButtonSetActive = unsafe extern "C" fn(*mut c_void, c_int);
+type GtkMenuNew = unsafe extern "C" fn() -> *mut c_void;
+type GtkMenuItemNewWithLabel = unsafe extern "C" fn(*const c_char) -> *mut c_void;
+type GtkMenuShellAppend = unsafe extern "C" fn(*mut c_void, *mut c_void);
+type GtkWindowPresent = unsafe extern "C" fn(*mut c_void);
 type GtkFileChooserDialogNew = unsafe extern "C" fn(
     *const c_char,
     *mut c_void,
@@ -123,6 +127,99 @@ type SoupCookieNew = unsafe extern "C" fn(
 ) -> *mut c_void;
 type SoupCookieSetFlag = unsafe extern "C" fn(*mut c_void, c_int);
 
+type AppIndicatorNew = unsafe extern "C" fn(*const c_char, *const c_char, c_int) -> *mut c_void;
+type AppIndicatorSetStatus = unsafe extern "C" fn(*mut c_void, c_int);
+type AppIndicatorSetMenu = unsafe extern "C" fn(*mut c_void, *mut c_void);
+type AppIndicatorSetTitle = unsafe extern "C" fn(*mut c_void, *const c_char);
+type AppIndicatorSetIconFull = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char);
+type AppIndicatorSetIconThemePath = unsafe extern "C" fn(*mut c_void, *const c_char);
+type AppIndicatorSetSecondaryActivateTarget = unsafe extern "C" fn(*mut c_void, *mut c_void);
+
+/// Optional StatusNotifierItem/AppIndicator bridge for the Linux system tray.
+pub struct AppIndicatorApi {
+    _library: Library,
+    new_indicator: AppIndicatorNew,
+    set_status: AppIndicatorSetStatus,
+    set_menu: AppIndicatorSetMenu,
+    set_title: AppIndicatorSetTitle,
+    set_icon_full: AppIndicatorSetIconFull,
+    set_icon_theme_path: Option<AppIndicatorSetIconThemePath>,
+    set_secondary_activate_target: Option<AppIndicatorSetSecondaryActivateTarget>,
+}
+
+impl AppIndicatorApi {
+    pub fn load() -> Option<Self> {
+        let library = load_library(&[
+            "libayatana-appindicator3.so.1".to_string(),
+            "libayatana-appindicator3.so".to_string(),
+            "libappindicator3.so.1".to_string(),
+            "libappindicator3.so".to_string(),
+        ])
+        .ok()?;
+        let new_indicator = unsafe { symbol::<AppIndicatorNew>(&library, "app_indicator_new").ok()? };
+        let set_status = unsafe { symbol::<AppIndicatorSetStatus>(&library, "app_indicator_set_status").ok()? };
+        let set_menu = unsafe { symbol::<AppIndicatorSetMenu>(&library, "app_indicator_set_menu").ok()? };
+        let set_title = unsafe { symbol::<AppIndicatorSetTitle>(&library, "app_indicator_set_title").ok()? };
+        let set_icon_full = unsafe { symbol::<AppIndicatorSetIconFull>(&library, "app_indicator_set_icon_full").ok()? };
+        let set_icon_theme_path = unsafe {
+            library
+                .get::<AppIndicatorSetIconThemePath>(b"app_indicator_set_icon_theme_path\0")
+                .ok()
+                .map(|value| *value)
+        };
+        let set_secondary_activate_target = unsafe {
+            library
+                .get::<AppIndicatorSetSecondaryActivateTarget>(
+                    b"app_indicator_set_secondary_activate_target\0",
+                )
+                .ok()
+                .map(|value| *value)
+        };
+        Some(Self {
+            _library: library,
+            new_indicator,
+            set_status,
+            set_menu,
+            set_title,
+            set_icon_full,
+            set_icon_theme_path,
+            set_secondary_activate_target,
+        })
+    }
+
+    pub fn new(&self, id: *const c_char, icon_name: *const c_char, category: c_int) -> *mut c_void {
+        unsafe { (self.new_indicator)(id, icon_name, category) }
+    }
+
+    pub fn set_status(&self, indicator: *mut c_void, status: c_int) {
+        unsafe { (self.set_status)(indicator, status) }
+    }
+
+    pub fn set_menu(&self, indicator: *mut c_void, menu: *mut c_void) {
+        unsafe { (self.set_menu)(indicator, menu) }
+    }
+
+    pub fn set_title(&self, indicator: *mut c_void, title: *const c_char) {
+        unsafe { (self.set_title)(indicator, title) }
+    }
+
+    pub fn set_icon_full(&self, indicator: *mut c_void, icon_name: *const c_char, description: *const c_char) {
+        unsafe { (self.set_icon_full)(indicator, icon_name, description) }
+    }
+
+    pub fn set_icon_theme_path(&self, indicator: *mut c_void, path: *const c_char) {
+        if let Some(set_path) = self.set_icon_theme_path {
+            unsafe { set_path(indicator, path) }
+        }
+    }
+
+    pub fn set_secondary_activate_target(&self, indicator: *mut c_void, item: *mut c_void) {
+        if let Some(set_target) = self.set_secondary_activate_target {
+            unsafe { set_target(indicator, item) }
+        }
+    }
+}
+
 pub struct Api {
     _gtk: Library,
     _gobject: Library,
@@ -137,7 +234,11 @@ pub struct Api {
     pub gtk_window_set_default_size: GtkWindowSetDefaultSize,
     pub gtk_window_resize: GtkWindowResize,
     pub gtk_window_set_position: GtkWindowSetPosition,
+    pub gtk_window_present: GtkWindowPresent,
     pub gtk_window_set_default_icon_from_file: GtkWindowSetDefaultIconFromFile,
+    pub gtk_menu_new: GtkMenuNew,
+    pub gtk_menu_item_new_with_label: GtkMenuItemNewWithLabel,
+    pub gtk_menu_shell_append: GtkMenuShellAppend,
     pub gtk_container_add: GtkContainerAdd,
     pub gtk_box_new: GtkBoxNew,
     pub gtk_box_pack_start: GtkBoxPackStart,
@@ -276,7 +377,11 @@ impl Api {
             gtk_window_set_default_size: "gtk_window_set_default_size",
             gtk_window_resize: "gtk_window_resize",
             gtk_window_set_position: "gtk_window_set_position",
+            gtk_window_present: "gtk_window_present",
             gtk_window_set_default_icon_from_file: "gtk_window_set_default_icon_from_file",
+            gtk_menu_new: "gtk_menu_new",
+            gtk_menu_item_new_with_label: "gtk_menu_item_new_with_label",
+            gtk_menu_shell_append: "gtk_menu_shell_append",
             gtk_container_add: "gtk_container_add",
             gtk_box_new: "gtk_box_new",
             gtk_box_pack_start: "gtk_box_pack_start",
@@ -383,7 +488,11 @@ impl Api {
             gtk_window_set_default_size,
             gtk_window_resize,
             gtk_window_set_position,
+            gtk_window_present,
             gtk_window_set_default_icon_from_file,
+            gtk_menu_new,
+            gtk_menu_item_new_with_label,
+            gtk_menu_shell_append,
             gtk_container_add,
             gtk_box_new,
             gtk_box_pack_start,

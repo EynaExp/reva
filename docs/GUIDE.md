@@ -11,8 +11,9 @@ that sandbox's volume, and lets you ask an AI model questions about the package.
 all REA MCP tools (decompile, disassemble, xrefs, strings, crypto, audit, emulate, …) on the real
 files.
 
-## What's new in 1.2.2
+## What's new in 1.2.3
 
+- The Linux and Windows desktop clients minimize to the system tray on close; reopen from the tray menu and quit from the tray menu.
 - Client downloads open a native Save dialog so you choose the folder and filename.
 - Stop analysis survives network disconnects: cancellation retries until the server confirms it.
 - Long analyses condense older tool evidence iteratively and retry with smaller context instead of stopping when the model's context window fills.
@@ -218,7 +219,10 @@ Login sessions otherwise live in WebKit's (Linux) or WebView2's (Windows) cookie
 store. Downloads from the web UI open a native **Save** dialog so you can choose the
 folder and filename. It starts in `~/Downloads` on Linux and
 `%USERPROFILE%\Downloads` on Windows (`REVA_CLIENT_DOWNLOADS_DIR` overrides the
-latter). Cancelling the dialog cancels the download.
+latter). Cancelling the dialog cancels the download. Closing the client window
+hides it in the system tray (Windows notification area or the Linux status bar
+via StatusNotifierItem/AppIndicator); use **Open REVA** and **Quit REVA** from
+the tray menu to restore or fully exit.
 
 To build a Linux installer that includes the Node app, server CLI and native
 `reva-client` binary (plus a desktop entry), run:

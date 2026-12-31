@@ -22,7 +22,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 #[cfg(not(windows))]
-use ffi::Api;
+use ffi::{Api, AppIndicatorApi};
 
 const DEFAULT_SERVER: &str = "http://127.0.0.1:3000";
 
@@ -665,6 +665,9 @@ struct AppState {
     debug: bool,
     app_visible: bool,
     zoom: f64,
+    _tray_api: Option<AppIndicatorApi>,
+    tray_indicator: *mut c_void,
+    quitting: bool,
 }
 
 struct Startup {
@@ -743,6 +746,96 @@ unsafe fn connect_signal(
         ptr::null_mut(),
         0,
     );
+}
+
+#[cfg(not(windows))]
+unsafe fn setup_tray(state_ptr: *mut AppState) -> bool {
+    let state = &mut *state_ptr;
+    let Some(tray_api) = AppIndicatorApi::load() else {
+        return false;
+    };
+    let id = cstr("reva-client");
+    let icon_name = cstr("reva-client");
+    // APP_INDICATOR_CATEGORY_APPLICATION_STATUS = 0.
+    let indicator = tray_api.new(id.as_ptr(), icon_name.as_ptr(), 0);
+    if indicator.is_null() {
+        return false;
+    }
+    if let Some(icon_path) = find_icon_path() {
+        if let Some(parent) = icon_path.parent() {
+            let theme_path = cstr(&parent.to_string_lossy());
+            tray_api.set_icon_theme_path(indicator, theme_path.as_ptr());
+        }
+    }
+    let menu = (state.api.gtk_menu_new)();
+    if menu.is_null() {
+        return false;
+    }
+    let open_text = cstr("Open REVA");
+    let open_item = (state.api.gtk_menu_item_new_with_label)(open_text.as_ptr());
+    let quit_text = cstr("Quit REVA");
+    let quit_item = (state.api.gtk_menu_item_new_with_label)(quit_text.as_ptr());
+    (state.api.gtk_menu_shell_append)(menu, open_item);
+    (state.api.gtk_menu_shell_append)(menu, quit_item);
+    (state.api.gtk_widget_show_all)(menu);
+    connect_signal(
+        &state.api,
+        open_item,
+        b"activate\0",
+        callback_ptr(on_tray_open as *const ()),
+        state_ptr as *mut c_void,
+    );
+    connect_signal(
+        &state.api,
+        quit_item,
+        b"activate\0",
+        callback_ptr(on_tray_quit as *const ()),
+        state_ptr as *mut c_void,
+    );
+    let title = cstr("REVA");
+    tray_api.set_title(indicator, title.as_ptr());
+    tray_api.set_icon_full(indicator, icon_name.as_ptr(), title.as_ptr());
+    tray_api.set_secondary_activate_target(indicator, open_item);
+    tray_api.set_menu(indicator, menu);
+    // APP_INDICATOR_STATUS_ACTIVE = 1.
+    tray_api.set_status(indicator, 1);
+    state._tray_api = Some(tray_api);
+    state.tray_indicator = indicator;
+    true
+}
+
+#[cfg(not(windows))]
+extern "C" fn on_delete_event(
+    _widget: *mut c_void,
+    _event: *mut c_void,
+    data: *mut c_void,
+) -> c_int {
+    unsafe {
+        let state = &mut *(data as *mut AppState);
+        if !state.quitting && !state.tray_indicator.is_null() {
+            (state.api.gtk_widget_hide)(state.window);
+            return 1;
+        }
+        0
+    }
+}
+
+#[cfg(not(windows))]
+extern "C" fn on_tray_open(_item: *mut c_void, data: *mut c_void) {
+    unsafe {
+        let state = &*(data as *mut AppState);
+        (state.api.gtk_widget_show)(state.window);
+        (state.api.gtk_window_present)(state.window);
+    }
+}
+
+#[cfg(not(windows))]
+extern "C" fn on_tray_quit(_item: *mut c_void, data: *mut c_void) {
+    unsafe {
+        let state = &mut *(data as *mut AppState);
+        state.quitting = true;
+        (state.api.gtk_widget_destroy)(state.window);
+    }
 }
 
 #[cfg(not(windows))]
@@ -1455,6 +1548,9 @@ fn run_gui(
         debug,
         app_visible: false,
         zoom: 1.0,
+        _tray_api: None,
+        tray_indicator: ptr::null_mut(),
+        quitting: false,
     }));
 
     let result = unsafe {
@@ -1471,6 +1567,13 @@ fn run_gui(
                 window,
                 b"destroy\0",
                 callback_ptr(on_destroy as *const ()),
+                state as *mut c_void,
+            );
+            connect_signal(
+                &st.api,
+                window,
+                b"delete-event\0",
+                callback_ptr(on_delete_event as *const ()),
                 state as *mut c_void,
             );
             connect_signal(
@@ -1622,6 +1725,7 @@ fn run_gui(
             (st.api.gtk_label_set_line_wrap)(error_label, 1);
             (st.api.gtk_box_pack_start)(connect_box, error_label, 0, 0, 0);
 
+            setup_tray(state);
             (st.api.gtk_widget_show_all)(window);
         }
 

@@ -219,7 +219,7 @@ Priority: optional
 Architecture: $DEB_ARCH
 Installed-Size: $INSTALLED_KB
 Depends: nodejs (>= 22.13), libgtk-3-0 | libgtk-3-0t64, libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37
-Recommends: docker.io | docker-ce
+Recommends: docker.io | docker-ce, libayatana-appindicator3-1
 Maintainer: EynaExp <EynaExp@users.noreply.github.com>
 Description: REVA - Reverse Anything
  Per-file Docker sandbox and REA MCP reverse engineering with an AI analyst.

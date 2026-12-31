@@ -66,7 +66,7 @@ export class McpClient {
     await this.request('initialize', {
       protocolVersion: '2024-11-05',
       capabilities: {},
-      clientInfo: { name: 'reva-workbench', version: '1.2.2' },
+      clientInfo: { name: 'reva-workbench', version: '1.2.3' },
     });
 
     this.notify('notifications/initialized', {});
